@@ -265,33 +265,41 @@
   var started = false, startTime = 0, burstCount = 0;
   var userName = "", lastWishIdx = -1;
 
-  /* Kata-kata ucapan acak (bahasa Inggris), {name} diganti nama dari form */
+  /* Kata-kata ucapan umum (bahasa Inggris), dipilih acak;
+     {name} diganti nama dari form */
   var WISHES = [
-    "May your 2027 sparkle brighter than the fireworks, {name}!",
     "{name}, may this year bring you closer to every dream you have been chasing.",
     "Here is to new beginnings and endless possibilities, {name}. Happy 2027!",
     "May your days be bright, your heart light, and your year unforgettable, {name}.",
-    "{name}, let the old year fade like sparks in the sky — your best chapter starts now.",
-    "Wishing you health, laughter, and a little bit of magic in 2027, {name}.",
-    "May every door you knock on this year open wide for you, {name}.",
-    "{name}, may 2027 reward your patience and surprise you with joy.",
-    "Cheers to you, {name} — may this year be as brilliant as tonight's sky.",
-    "New year, new light, same wonderful you, {name}. Make it shine!",
     "May your worries melt like ice in spring and your hopes bloom, {name}.",
-    "{name}, the stars have big plans for you this year. Go get them!"
+    "{name}, the stars have big plans for you in 2027. Go get them!"
   ];
 
+  /* Nama khusus: kalimat permintaan maaf yang sama untuk kelimanya,
+     menggantikan pilihan acak. Pencocokan persis setelah trim dan
+     huruf kecil semua, jadi "Risa", "RISA", " risa " tetap kena,
+     sedangkan "Risa Putri" tidak. */
+  var SPECIAL_NAMES = ["risa", "dedel", "delia", "iblis", "setan"];
+  var SPECIAL_WISH = "{name}, before this year comes to an end, I just want to say I’m sorry. For every wrong word, every hurtful action, and everything that should never have happened. Thank you for once being part of my life.";
+
   function showWish() {
-    var idx = Math.floor(Math.random() * WISHES.length);
-    if (idx === lastWishIdx) idx = (idx + 1) % WISHES.length;
-    lastWishIdx = idx;
+    var nameKey = userName.trim().toLowerCase().replace(/\s+/g, " ");
+    var wishText;
+    if (SPECIAL_NAMES.indexOf(nameKey) !== -1) {
+      wishText = SPECIAL_WISH;
+    } else {
+      var idx = Math.floor(Math.random() * WISHES.length);
+      if (idx === lastWishIdx) idx = (idx + 1) % WISHES.length;
+      lastWishIdx = idx;
+      wishText = WISHES[idx];
+    }
 
     /* Pecah kalimat jadi token per kata; kata-kata nama ditandai khusus.
        Tanda baca yang menempel setelah nama (",", ".", "!") jadi suffix
        token nama terakhir, supaya stagger rapi dan glow hanya di nama.
        Semua teks dirender via textContent — nama user tidak pernah
        ditafsirkan sebagai HTML. */
-    var parts = WISHES[idx].split("{name}");
+    var parts = wishText.split("{name}");
     var before = parts[0], after = parts[1] || "";
     var tokens = [];
     function addWords(text, isName) {
