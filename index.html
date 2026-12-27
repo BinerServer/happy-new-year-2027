@@ -100,8 +100,9 @@
        supaya pergantian lapisan terjadi persis saat tepi bawah
        kertas sudah bebas di atas mulut amplop, tanpa garis potong. */
     --env-w: clamp(300px, 88vw, 430px);
-    --flap-delay: .82s; /* di-set JS sesuai posisi kertas saat menutup */
+    --mouth: 0; /* kegelapan mulut kantong, di-set JS mengikuti lipatan */
     position: relative; display: block;
+    will-change: transform; /* reaksi kecil badan amplop dari JS */
     width: var(--env-w); aspect-ratio: 1.62;
     background: none; border: 0; padding: 0; cursor: pointer; font: inherit;
     perspective: 1100px; -webkit-tap-highlight-color: transparent;
@@ -111,7 +112,10 @@
      satu kesatuan, jadi bob tetap jalan saat terbuka. */
   .env-bob {
     position: absolute; inset: 0; display: block;
-    transform-style: preserve-3d;
+    /* Sengaja flat (bukan preserve-3d): urutan lapisan diatur z-index
+       secara pasti — lipatan & segel yang sudah terbuka selalu di
+       belakang kertas — sedangkan perspektif 3D tiap elemen dibawa
+       transform-nya sendiri dari JS (perspective(...) rotateX(...)) */
     animation: envBob 3.6s ease-in-out infinite;
   }
   @keyframes envBob {
@@ -131,7 +135,7 @@
   .env-back {
     inset: 0; z-index: 1; border-radius: 10px;
     background: linear-gradient(180deg, #c8a878, #dcc294 40%, #cdb083);
-    box-shadow: 0 26px 52px rgba(0,0,0,.5), 0 6px 18px rgba(0,0,0,.35),
+    box-shadow: 0 var(--env-sh, 26px) 52px rgba(0,0,0,.5), 0 6px 18px rgba(0,0,0,.35),
                 0 0 44px rgba(255,190,110,.26),
                 inset 0 0 0 1px rgba(122,90,52,.5);
   }
@@ -190,36 +194,37 @@
       linear-gradient(180deg, #fffaf0 0%, #fdf3da 55%, #f3e0b8 88%, #ecd3a2 100%);
     border: 1px solid rgba(165, 128, 74, .55);
     border-radius: 3px 5px 4px 6px;
+    /* Bayangan kertas dianimasikan JS per frame mengikuti ketinggian
+       dan fase kertas: makin terangkat makin jauh & lembut, saat
+       mendarat di depan amplop makin dekat & dalam */
+    --sh-y: 10px; --sh-blur: 16px; --sh-a: .36;
+    --pocket: 0; --catch: 0;
     box-shadow:
-      0 14px 28px rgba(0, 0, 0, .38),
-      -6px 6px 16px rgba(0, 0, 0, .26),
-      6px 6px 16px rgba(0, 0, 0, .26),
+      0 var(--sh-y) var(--sh-blur) rgba(46, 30, 10, var(--sh-a)),
+      -7px calc(var(--sh-y) * .55) calc(var(--sh-blur) * .7) rgba(46, 30, 10, calc(var(--sh-a) * .72)),
+      7px calc(var(--sh-y) * .55) calc(var(--sh-blur) * .7) rgba(46, 30, 10, calc(var(--sh-a) * .72)),
       0 0 34px rgba(255, 190, 110, .22),
       inset 0 1px 0 rgba(255, 255, 255, .85);
-    transition: box-shadow .45s ease;
     /* Kertas bisa dipencet untuk menutup/membuka lagi, termasuk di
        tengah animasi; kliknya naik (bubble) ke tombol amplop.
        Saat tertutup kertas berada di dalam area amplop, jadi klik
        di sana sama saja dengan klik amplopnya. */
     pointer-events: auto; cursor: pointer;
     will-change: transform;
-  }
-  /* Kertas sudah di depan amplop: bayangannya jatuh lebih dalam ke
-     panel amplop di belakangnya, lembaran terasa terangkat maju */
-  #envelopeBtn.front #wish {
-    box-shadow:
-      0 26px 38px rgba(46, 30, 10, .5),
-      -10px 14px 24px rgba(46, 30, 10, .34),
-      10px 14px 24px rgba(46, 30, 10, .34),
-      0 6px 14px rgba(0, 0, 0, .3),
-      0 0 34px rgba(255, 190, 110, .24),
-      inset 0 1px 0 rgba(255, 255, 255, .85);
+    /* Lengkung kertas berputar di dekat tepi bawahnya, seperti
+       lembaran yang masih tertahan kantong di bagian bawah */
+    transform-origin: 50% 82%;
   }
   /* Lengkung kertas: teduh halus di tepi kiri-kanan dan bawah,
-     terang di tepi atas — kertas terasa tidak kaku rata */
+     terang di tepi atas — kertas terasa tidak kaku rata. Gradien
+     tambahan dari JS: bayangan kantong di bagian bawah saat kertas
+     masih keluar (--pocket) dan tepi atas menangkap cahaya (--catch) */
   #wish::before {
     content: ""; position: absolute; inset: 0; border-radius: inherit;
     pointer-events: none;
+    background:
+      linear-gradient(0deg, rgba(90, 60, 25, var(--pocket)) 0, rgba(90, 60, 25, 0) 36%),
+      linear-gradient(180deg, rgba(255, 252, 240, var(--catch)) 0, rgba(255, 252, 240, 0) 20%);
     box-shadow:
       inset 16px 0 20px -14px rgba(122, 88, 44, .4),
       inset -16px 0 20px -14px rgba(122, 88, 44, .4),
@@ -267,6 +272,15 @@
       linear-gradient(to bottom right, transparent calc(50% - 1px), rgba(146,110,62,.3) 50%, transparent calc(50% + 1px)) top left / 30% 34% no-repeat,
       linear-gradient(to bottom left, transparent calc(50% - 1px), rgba(146,110,62,.3) 50%, transparent calc(50% + 1px)) top right / 30% 34% no-repeat;
   }
+  /* Bayangan mulut kantong di tepi atas panel depan: muncul saat
+     lipatan terbuka, melembutkan garis tempat kertas keluar dari
+     belakang panel supaya tidak terlihat seperti terpotong rata */
+  .env-front::after {
+    content: ""; position: absolute; left: 0; right: 0; top: 0; height: 20px;
+    border-radius: 10px 10px 0 0; pointer-events: none;
+    background: linear-gradient(180deg, rgba(74, 48, 20, .5), rgba(74, 48, 20, .16) 55%, rgba(74, 48, 20, 0));
+    opacity: var(--mouth);
+  }
   /* Lipatan segitiga amplop, seperti versi awal: jelas terlihat saat
      tertutup dengan segel hati di ujungnya, berputar terbuka ke atas
      dan berakhir tegak di belakang kertas — sisi dalamnya lebih
@@ -281,42 +295,47 @@
       linear-gradient(180deg, #f6e8c8, #ecd6ab 68%, #e0c294);
     transform-origin: 50% 0;
     filter: drop-shadow(0 4px 5px rgba(110,78,38,.6));
-    /* Menutup: tunggu kertas masuk kembali (delay di-set JS sesuai
-       posisi kertas), baru lipatan berputar turun; z-index naik di
-       tengah putaran saat lipatan kembali ke depan kertas */
-    transition: transform .5s cubic-bezier(.4, 0, .2, 1) var(--flap-delay),
-                z-index 0s linear calc(var(--flap-delay) + .25s),
-                filter .5s ease var(--flap-delay);
+    /* Putaran 3D, bayangan, dan pergantian lapisan lipatan semuanya
+       dianimasikan JS per frame (renderPaper) dari satu timeline,
+       supaya bisa dibalik mulus di tengah ayunan */
+    will-change: transform, filter;
   }
-  #envelopeBtn.open .env-flap {
-    transform: rotateX(180deg); z-index: 1; /* tegak di belakang kertas */
-    /* Sisi dalam lipatan lebih gelap, seperti bagian dalam amplop */
-    filter: drop-shadow(0 -3px 5px rgba(0,0,0,.45)) brightness(.8);
-    transition: transform .5s cubic-bezier(.4, 0, .2, 1) 0s,
-                z-index 0s linear .25s, filter .5s ease 0s;
+  /* Sisi dalam lipatan: lapisan cahaya hangat yang memudar masuk
+     saat lipatan sudah berputar melewati tegak (--flap-inner dari JS),
+     jadi permukaan yang menghadap penonton berubah karakternya */
+  .env-flap::after {
+    content: ""; position: absolute; inset: 0; pointer-events: none;
+    background: linear-gradient(180deg, rgba(255, 248, 226, .6), rgba(226, 196, 142, .28) 70%, rgba(198, 162, 104, .4));
+    opacity: var(--flap-inner, 0);
   }
+  /* Segel lilin hati: dua belahan dengan tepi robekan bergerigi.
+     Belahan atas menempel di ujung lipatan dan ikut berayun bersamanya,
+     belahan bawah tinggal di badan amplop — segelnya robek, bukan
+     menghilang. Gerak & lapisannya dianimasikan JS per frame. */
   .env-seal {
-    position: absolute; z-index: 8; left: 50%; top: 62%;
+    position: absolute; left: 50%; top: 62%;
     transform: translate(-50%, -50%);
     width: 54px; height: 54px; pointer-events: none;
     border-radius: 50%;
     display: flex; align-items: center; justify-content: center;
     background: radial-gradient(circle at 35% 30%, #e2707e, #b83a4b 62%, #932c3c);
-    box-shadow: 0 4px 12px rgba(0,0,0,.35), 0 0 18px rgba(255,120,140,.45),
-                inset 0 0 0 3px rgba(255,255,255,.18);
-    transition: opacity .35s ease calc(var(--flap-delay) + .32s),
-                transform .35s ease calc(var(--flap-delay) + .32s);
+    box-shadow: inset 0 0 0 3px rgba(255,255,255,.18);
     animation: sealPulse 2.2s ease-in-out infinite;
+    will-change: transform, opacity;
+  }
+  .seal-top {
+    z-index: 8;
+    clip-path: polygon(0 0, 100% 0, 100% 47%, 84% 54%, 66% 46%, 50% 55%, 34% 47%, 16% 54%, 0 48%);
+  }
+  .seal-bottom {
+    z-index: 5; /* di atas panel depan, di bawah kertas yang sudah di depan */
+    clip-path: polygon(0 48%, 16% 54%, 34% 47%, 50% 55%, 66% 46%, 84% 54%, 100% 47%, 100% 100%, 0 100%);
   }
   @keyframes sealPulse {
-    0%, 100% { box-shadow: 0 4px 12px rgba(0,0,0,.35), 0 0 12px rgba(255,120,140,.35), inset 0 0 0 3px rgba(255,255,255,.18); }
-    50% { box-shadow: 0 4px 12px rgba(0,0,0,.35), 0 0 26px rgba(255,120,140,.65), inset 0 0 0 3px rgba(255,255,255,.18); }
+    0%, 100% { filter: drop-shadow(0 4px 6px rgba(0,0,0,.35)) drop-shadow(0 0 7px rgba(255,120,140,.35)); }
+    50% { filter: drop-shadow(0 4px 6px rgba(0,0,0,.35)) drop-shadow(0 0 15px rgba(255,120,140,.65)); }
   }
   .env-seal svg { width: 24px; height: 24px; fill: #ffe9ec; }
-  #envelopeBtn.open .env-seal {
-    opacity: 0; transform: translate(-50%, -50%) scale(.55);
-    transition-delay: 0s;
-  }
   .env-for {
     position: absolute; z-index: 5; left: 0; right: 0; bottom: 8%;
     transform: rotate(-1deg);
@@ -532,7 +551,8 @@
       <span id="wishClip" aria-hidden="true"><span id="wish" aria-live="polite"></span></span>
       <span class="env-front" aria-hidden="true"></span>
       <span class="env-flap" aria-hidden="true"></span>
-      <span class="env-seal" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg></span>
+      <span class="env-seal seal-bottom" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg></span>
+      <span class="env-seal seal-top" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg></span>
       <span class="env-for" id="envFor" aria-hidden="true"></span>
     </span>
   </button>
@@ -574,6 +594,9 @@
   var envelopeBtn = document.getElementById("envelopeBtn");
   var wishClip = document.getElementById("wishClip");
   var envFor = document.getElementById("envFor");
+  var envFlap = envelopeBtn.querySelector(".env-flap");
+  var sealTop = envelopeBtn.querySelector(".seal-top");
+  var sealBottom = envelopeBtn.querySelector(".seal-bottom");
   var statusEl = document.getElementById("status");
   var centerSpan = document.getElementById("centerSpan");
 
@@ -648,15 +671,15 @@
     wishEl.classList.remove("on");
     wishEl.classList.toggle("long", isSpecial);
     wishEl.textContent = "";
-    /* Stagger kata dimulai 780ms setelah amplop diklik, saat kertas
-       sudah ditarik keluar dan mulai menetap di depan amplop; glow
-       nama menyala saat kata terakhir mulai muncul */
-    wishEl.style.setProperty("--glow-delay", Math.round(780 + lastStartMs) + "ms");
+    /* Stagger kata dimulai ±1,32 detik setelah amplop diklik, saat
+       kertas sudah bebas dan sedang turun menetap di depan amplop;
+       glow nama menyala saat kata terakhir mulai muncul */
+    wishEl.style.setProperty("--glow-delay", Math.round(1320 + lastStartMs) + "ms");
     tokens.forEach(function (tok, i) {
       if (i > 0) wishEl.appendChild(document.createTextNode(" "));
       var span = document.createElement("span");
       span.className = "w";
-      span.style.animationDelay = Math.round(780 + i * stepMs) + "ms";
+      span.style.animationDelay = Math.round(1320 + i * stepMs) + "ms";
       if (tok.isName) {
         var nm = document.createElement("span");
         nm.className = "nm";
@@ -684,64 +707,191 @@
     });
   }
 
-  /* Gerak kertas dua fase, dianimasikan JS dari progres p (0 tertutup,
-     1 terbuka) supaya klik cepat di tengah animasi tinggal membalik
-     arah dari posisi saat itu:
-     fase A (p 0–.65) kertas ditarik naik keluar dari mulut amplop di
-       belakang panel depan, sampai tepi bawahnya bebas di atas amplop;
-     fase B (p .65–1) lapisan kertas naik ke depan panel lalu kertas
-       turun menetap menimpa amplop dan lipatan yang terbuka, sedikit
-       membesar seperti terangkat maju. Menutup membalik urutannya:
-       kertas naik dulu sampai bebas, baru masuk kembali, lalu lipatan
-       menutup (delay-nya di-set dari p saat klik). */
+  /* Koreografi surat: satu timeline s (0 tertutup, 1 terbuka) yang
+     digerakkan JS dengan kecepatan bermomentum. Semua elemen —
+     lipatan, segel, kertas, badan amplop — adalah fungsi murni dari
+     s lewat kurva keyframe di bawah, jadi klik cepat di tengah
+     animasi tinggal membalik arah dari posisi & kecepatan saat itu,
+     dan menutup adalah kebalikan fisik yang sama: kertas terangkat
+     dulu, sejajar, meluncur masuk kantong, lipatan mengayun menutup,
+     segel menyatu lagi dengan tekanan lembut.
+     Membuka ±1,95 detik: segel menahan & robek (s 0–.1), lipatan
+     mengayun lepas dengan overshoot lalu bergetar reda (s .07–.58),
+     kertas ditarik keluar dengan gesekan — sentimeter pertama enggan,
+     lalu lancar, bergoyang & melengkung (s .26–.75) — lapisan kertas
+     berpindah ke depan persis saat tepi bawahnya bebas di atas mulut
+     amplop (s .73, tidak terlihat), lalu kertas maju & turun menetap
+     menimpa amplop dengan satu pantulan lembut (s .75–1). */
   var letterOpen = false;
-  var paperP = 0, paperTarget = 0, paperRaf = 0, paperLast = 0, paperDelayUntil = 0;
-  function easeOutCubic(t) { return 1 - Math.pow(1 - t, 3); }
-  function easeInOutCubic(t) { return t < .5 ? 4 * t * t * t : 1 - Math.pow(-2 * t + 2, 3) / 2; }
+  var letterS = 0, letterTarget = 0, letterVel = 0, letterRaf = 0, letterLast = 0;
+
+  /* Interpolasi Hermite antar keyframe [s, nilai]: kecepatan kontinu,
+     jadi gerak tidak patah-patah di tiap titik kunci */
+  function track(keys, s) {
+    if (s <= keys[0][0]) return keys[0][1];
+    var last = keys[keys.length - 1];
+    if (s >= last[0]) return last[1];
+    var i = 1;
+    while (keys[i][0] < s) i++;
+    var x0 = keys[i - 1][0], y0 = keys[i - 1][1];
+    var x1 = keys[i][0], y1 = keys[i][1];
+    var dx = x1 - x0, u = (s - x0) / dx;
+    var p0 = keys[Math.max(0, i - 2)], p1 = keys[Math.min(keys.length - 1, i + 1)];
+    var m0 = (y1 - p0[1]) / (x1 - p0[0]) * dx;
+    var m1 = (p1[1] - y0) / (p1[0] - x0) * dx;
+    var u2 = u * u, u3 = u2 * u;
+    return (2 * u3 - 3 * u2 + 1) * y0 + (u3 - 2 * u2 + u) * m0 +
+           (-2 * u3 + 3 * u2) * y1 + (u3 - u2) * m1;
+  }
+  function clamp01(v) { return v < 0 ? 0 : v > 1 ? 1 : v; }
+  function smooth(a, b, v) {
+    var t = clamp01((v - a) / (b - a));
+    return t * t * (3 - 2 * t);
+  }
+
+  /* Sudut lipatan (derajat): tertahan segel, lepas, mengayun makin
+     cepat melewati tegak, overshoot beberapa derajat, bergetar reda.
+     Nilai negatif kecil di awal = ujung lipatan tertekan segel;
+     saat menutup itu jadi pantulan kecil sesaat menyentuh badan. */
+  var FLAP_KEYS = [[0, 0], [.02, -1.6], [.045, 1.8], [.07, 4.5], [.11, 16],
+    [.17, 48], [.23, 94], [.29, 140], [.35, 170], [.40, 184.5],
+    [.46, 178.5], [.52, 182], [.58, 180], [1, 180]];
+  /* Kertas: rotasi tertinggal saat ditarik, mendarat dari ±2° ke
+     kemiringan akhir; lengkung rotateX (ujung atas condong ke
+     penonton saat keluar, merata dengan tepukan kecil saat mendarat);
+     skew halus mengikuti arah tarikan; skala membesar saat maju. */
+  var ROT_KEYS = [[0, -1.8], [.26, -1.8], [.38, -2.6], [.54, -1.4],
+    [.68, .4], [.75, 1.6], [.86, 2.1], [.93, -1.0], [1, -.6]];
+  var BEND_KEYS = [[0, 0], [.26, 0], [.42, -4], [.60, -8], [.73, -5],
+    [.84, 2.5], [.92, -1], [1, 0]];
+  var SKEW_KEYS = [[0, 0], [.40, -.8], [.60, -1.3], [.75, .5], [.88, -.3], [1, 0]];
+  var SCALE_KEYS = [[0, .97], [.26, .97], [.54, .985], [.73, .995],
+    [.84, 1.018], [.92, 1.008], [1, 1.012]];
+  /* Reaksi badan amplop: turun kecil saat segel lepas, saat kertas
+     ditarik (gesekan), dan saat kertas mendarat di depannya */
+  var DIP_KEYS = [[0, 0], [.07, 1], [.10, 3.2], [.17, .5], [.30, 0],
+    [.48, 2.2], [.62, 1], [.73, 0], [.86, 2.8], [.93, -.8], [1, 0]];
+  var TILT_KEYS = [[0, 0], [.10, .35], [.30, 0], [.55, -.3], [.86, .25], [1, 0]];
+  /* Bayangan kertas: jauh & lembut saat terangkat tinggi, dekat &
+     dalam saat sudah menimpa amplop */
+  var SHY_KEYS = [[0, 10], [.50, 20], [.73, 30], [.86, 24], [1, 22]];
+  var SHB_KEYS = [[0, 16], [.50, 26], [.73, 38], [.86, 32], [1, 30]];
+  var SHA_KEYS = [[0, .36], [.50, .30], [.73, .26], [.86, .40], [1, .42]];
+
   function renderPaper() {
     var envW = envelopeBtn.clientWidth;
     if (!envW) return;
+    var s = letterS;
+    var envH = envW / 1.62, flapH = envH * 0.62;
     var paperH = wishEl.offsetHeight;
     var finalTop = -0.44 * envW;              /* tepi atas kertas vs tepi amplop */
-    var yClosed = 0.12 * envW - finalTop;     /* kertas sembunyi di dalam amplop */
+    var yClosed = 0.05 * envW - finalTop;     /* kertas di dalam amplop, dekat mulut */
     var yClear = -(finalTop + paperH + 8);    /* tepi bawah bebas 8px di atas amplop */
-    var y, rot, scale, x;
-    if (paperP < 0.65) {
-      var t = easeOutCubic(paperP / 0.65);
-      y = yClosed + (yClear - yClosed) * t;
-      rot = -1.8 + 0.9 * t; scale = 0.97 + 0.025 * t; x = -5 + 5 * t;
-    } else {
-      var u = easeInOutCubic((paperP - 0.65) / 0.35);
-      y = yClear * (1 - u);
-      rot = -0.9 + 0.3 * u; scale = 0.995 + 0.017 * u; x = 0;
-    }
+
+    /* --- Lipatan: putaran 3D di engsel atas, teduh berubah saat
+       berputar (gelap saat menyamping, sisi dalam lebih terang) --- */
+    var shake = s < 0.1 ? Math.sin(s * 170) * 1.0 * Math.sin(Math.PI * s / 0.1) : 0;
+    var angle = track(FLAP_KEYS, s) + shake;
+    var rad = angle * Math.PI / 180;
+    var sinA = Math.max(0, Math.sin(rad));
+    envFlap.style.transform = "perspective(1100px) rotateX(" + angle.toFixed(2) + "deg)";
+    /* Lapisan berpindah tepat saat lipatan menyamping (tak terlihat) */
+    envFlap.style.zIndex = angle > 92 ? "1" : "7";
+    envFlap.style.filter =
+      "drop-shadow(0 " + (4 + 3 * sinA).toFixed(1) + "px 5px rgba(60,40,15,.55)) " +
+      "brightness(" + (1 - 0.3 * sinA + 0.07 * smooth(95, 175, angle)).toFixed(3) + ")";
+    envFlap.style.setProperty("--flap-inner", smooth(92, 165, angle).toFixed(3));
+
+    /* --- Segel robek: belahan atas mengikuti ujung lipatan sepanjang
+       busurnya, belahan bawah tinggal di badan; sebelum robek segel
+       meregang menahan, saat menutup menyatu dengan tekanan --- */
+    var split = smooth(5, 42, angle);
+    var strain = Math.exp(-Math.pow((s - 0.055) / 0.032, 2));
+    var press = 1 + 0.06 * strain;
+    var follow = 0.3 + 0.7 * split;
+    sealTop.style.transform =
+      "perspective(1100px) translate(-50%,-50%) translateY(" + (flapH * (Math.cos(rad) - 1) * follow).toFixed(1) + "px)" +
+      " translateZ(" + (flapH * Math.sin(rad) * follow).toFixed(1) + "px)" +
+      " rotateX(" + (angle * follow).toFixed(2) + "deg)" +
+      " scale(" + press.toFixed(3) + "," + (1 + 0.16 * strain * (1 - split)).toFixed(3) + ")";
+    sealTop.style.zIndex = angle > 92 ? "1" : "8";
+    sealBottom.style.transform =
+      "translate(-50%,-50%) translateY(" + (2.5 * split).toFixed(1) + "px)" +
+      " rotate(" + (-4 * split).toFixed(2) + "deg)" +
+      " scale(" + (press * (1 - 0.07 * split)).toFixed(3) + "," +
+      (1 + 0.1 * strain - 0.1 * split).toFixed(3) + ")";
+    /* Sisa lilin di badan amplop memudar jadi bekas samar */
+    sealBottom.style.opacity = (1 - 0.48 * split).toFixed(3);
+
+    /* --- Kertas: q = perjalanan dari posisi tertutup (0) ke bebas
+       di atas amplop (1), lalu turun ke posisi akhir di depan
+       (qf) dengan overshoot pantulan kecil --- */
+    var qf = yClosed / (yClosed - yClear);
+    var q = track([[0, 0], [.26, 0], [.34, .03], [.42, .11], [.52, .34],
+      [.61, .64], [.68, .88], [.725, .99], [.75, 1],
+      [.82, qf + (1 - qf) * .22], [.875, qf - .035], [.93, qf + .012], [1, qf]], s);
+    var y = yClosed + (yClear - yClosed) * q;
+    var swayBell = (s > 0.26 && s < 0.8) ? Math.sin(Math.PI * (s - 0.26) / 0.54) : 0;
+    var x = -4 * (1 - clamp01(q)) + 3.4 * swayBell * Math.sin((s - 0.26) * 24);
     wishEl.style.transform =
-      "translate(" + x.toFixed(1) + "px," + y.toFixed(1) + "px) rotate(" +
-      rot.toFixed(2) + "deg) scale(" + scale.toFixed(3) + ")";
+      "perspective(950px) translate(" + x.toFixed(1) + "px," + y.toFixed(1) + "px)" +
+      " rotate(" + track(ROT_KEYS, s).toFixed(2) + "deg)" +
+      " rotateX(" + track(BEND_KEYS, s).toFixed(2) + "deg)" +
+      " skewX(" + track(SKEW_KEYS, s).toFixed(2) + "deg)" +
+      " scale(" + track(SCALE_KEYS, s).toFixed(3) + ")";
+    wishEl.style.setProperty("--sh-y", track(SHY_KEYS, s).toFixed(1) + "px");
+    wishEl.style.setProperty("--sh-blur", track(SHB_KEYS, s).toFixed(1) + "px");
+    wishEl.style.setProperty("--sh-a", track(SHA_KEYS, s).toFixed(3));
+    /* Bagian bawah kertas teduh selama masih di kantong; tepi atas
+       menangkap cahaya saat keluar */
+    wishEl.style.setProperty("--pocket", (0.42 * (1 - smooth(0.05, 0.55, q))).toFixed(3));
+    var catchBell = (s > 0.34 && s < 0.74) ? Math.sin(Math.PI * (s - 0.34) / 0.4) : 0;
+    wishEl.style.setProperty("--catch", (0.38 * catchBell).toFixed(3));
     /* Lapisan depan hanya setelah tepi bawah kertas bebas di atas
-       amplop — pergantiannya tidak terlihat sebagai lompatan */
-    wishClip.style.zIndex = paperP >= 0.65 ? "6" : "3";
-    envelopeBtn.classList.toggle("front", paperP >= 0.65);
+       amplop (s .73) — pergantiannya tidak terlihat sebagai lompatan;
+       saat menutup kertas terangkat sampai bebas dulu baru kembali
+       ke belakang panel pada titik yang sama */
+    var front = s >= 0.73;
+    wishClip.style.zIndex = front ? "6" : "3";
+    envelopeBtn.classList.toggle("front", front);
+    envelopeBtn.style.setProperty("--mouth",
+      (clamp01(angle / 115) * (front ? 0.55 : 1)).toFixed(3));
+
+    /* --- Badan amplop bereaksi: turun & miring sangat kecil,
+       bayangannya ikut bergeser --- */
+    var dip = track(DIP_KEYS, s);
+    envelopeBtn.style.transform =
+      "translateY(" + dip.toFixed(2) + "px) rotate(" + track(TILT_KEYS, s).toFixed(3) + "deg)";
+    envelopeBtn.style.setProperty("--env-sh", (26 + dip * 2.2).toFixed(1) + "px");
   }
+
   function stepPaper(ts) {
-    paperRaf = 0;
-    if (ts < paperDelayUntil) {           /* lipatan membuka dulu */
-      paperLast = ts;
-      paperRaf = requestAnimationFrame(stepPaper);
+    letterRaf = 0;
+    var dt = letterLast ? Math.min(100, ts - letterLast) / 1000 : 0.016;
+    letterLast = ts;
+    var dist = letterTarget - letterS;
+    /* Kecepatan tujuan: membuka ±1,95 detik, menutup sedikit lebih
+       cepat; melambat halus di ujung perjalanan */
+    var desired = dist > 0 ? 1 / 1.95 : dist < 0 ? -1 / 1.7 : 0;
+    desired *= 0.35 + 0.65 * clamp01(Math.abs(dist) / 0.05);
+    /* Momentum: kecepatan mengejar tujuan dengan konstanta ±85ms,
+       jadi mulai bergerak terasa ada tahanan dan membalik arah di
+       tengah animasi tidak menyentak */
+    letterVel += (desired - letterVel) * (1 - Math.exp(-dt / 0.085));
+    letterS += letterVel * dt;
+    if ((dist > 0 && letterS >= letterTarget) || (dist < 0 && letterS <= letterTarget)) {
+      letterS = letterTarget;
+      letterVel = 0;
+      letterLast = 0;
+      renderPaper();
       return;
     }
-    var dt = paperLast ? Math.min(50, ts - paperLast) : 16;
-    paperLast = ts;
-    var move = dt / 1080;                  /* ±1,1 detik perjalanan penuh */
-    if (paperP < paperTarget) paperP = Math.min(paperTarget, paperP + move);
-    else paperP = Math.max(paperTarget, paperP - move);
     renderPaper();
-    if (paperP !== paperTarget) paperRaf = requestAnimationFrame(stepPaper);
-    else paperLast = 0;
+    letterRaf = requestAnimationFrame(stepPaper);
   }
   function drivePaper() {
-    if (reduced) { paperP = paperTarget; renderPaper(); return; }
-    if (!paperRaf) { paperLast = 0; paperRaf = requestAnimationFrame(stepPaper); }
+    if (reduced) { letterS = letterTarget; letterVel = 0; renderPaper(); return; }
+    if (!letterRaf) { letterLast = 0; letterRaf = requestAnimationFrame(stepPaper); }
   }
   window.addEventListener("resize", renderPaper);
 
@@ -753,19 +903,12 @@
     envelopeBtn.setAttribute("aria-label",
       (letterOpen ? "Tutup surat untuk " : "Buka surat untuk ") + userName);
     wishClip.setAttribute("aria-hidden", letterOpen ? "false" : "true");
-    paperTarget = letterOpen ? 1 : 0;
+    letterTarget = letterOpen ? 1 : 0;
     if (letterOpen) {
-      /* Lipatan membuka dulu (±.26 detik), baru kertas ditarik keluar */
-      paperDelayUntil = performance.now() + 260;
       /* Ulangi efek muncul per kata tiap amplop dibuka */
       wishEl.classList.remove("on");
       void wishEl.offsetWidth;
       wishEl.classList.add("on");
-    } else {
-      paperDelayUntil = 0;
-      /* Lipatan menutup setelah kertas masuk kembali; makin terbuka
-         kertasnya, makin lama lipatan menunggu */
-      envelopeBtn.style.setProperty("--flap-delay", (paperP * 0.82).toFixed(3) + "s");
     }
     drivePaper();
   });
