@@ -439,6 +439,37 @@
   }
   #status.on { opacity: 1; }
 
+  /* ---------- Tombol musik (pojok kanan atas) ---------- */
+  #musicBtn {
+    position: fixed; z-index: 11;
+    top: calc(14px + env(safe-area-inset-top, 0px));
+    right: calc(14px + env(safe-area-inset-right, 0px));
+    width: 46px; height: 46px; border-radius: 50%;
+    display: flex; align-items: center; justify-content: center;
+    border: 1px solid rgba(190, 230, 255, .5);
+    background: rgba(8, 32, 58, .45);
+    backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px);
+    color: #eaf6ff; cursor: pointer; padding: 0;
+    box-shadow: 0 0 22px rgba(90, 180, 255, .22), inset 0 0 16px rgba(120, 200, 255, .12);
+    /* Terlihat sejak layar awal: sebelum Click ikon menunjukkan
+       musik akan menyala (atau sudah dimatikan duluan), setelah
+       Click tombol yang sama jadi mute/unmute saat lagu jalan */
+    transition: background .25s ease, border-color .25s ease, transform .15s ease;
+    -webkit-tap-highlight-color: transparent;
+  }
+  #musicBtn:hover, #musicBtn:focus-visible {
+    background: rgba(20, 60, 110, .6); outline: none;
+    border-color: rgba(255, 214, 160, .8);
+  }
+  #musicBtn:active { transform: scale(.94); }
+  #musicBtn svg { width: 22px; height: 22px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+  #musicBtn .spk { fill: currentColor; stroke: none; }
+  #musicBtn .slash { opacity: 0; transition: opacity .2s ease; }
+  #musicBtn .waves { opacity: 1; transition: opacity .2s ease; }
+  #musicBtn.muted { color: rgba(205, 225, 245, .55); }
+  #musicBtn.muted .waves { opacity: 0; }
+  #musicBtn.muted .slash { opacity: 1; }
+
   @media (max-width: 560px) {
     #clickBtn { padding: 18px 52px; }
     #status { font-size: 11px; }
@@ -517,6 +548,17 @@
 </div>
 
 <div id="status" aria-hidden="true">t 0.0s&nbsp;&nbsp;rising 0&nbsp;&nbsp;bursts 0&nbsp;&nbsp;sparks 0</div>
+
+<button id="musicBtn" type="button" aria-pressed="false" aria-label="Matikan musik" title="Matikan musik">
+  <svg viewBox="0 0 24 24" aria-hidden="true">
+    <path class="spk" d="M4 9.5v5h3.5L12 18.6V5.4L7.5 9.5H4z"/>
+    <g class="waves">
+      <path d="M15 9.2a4 4 0 0 1 0 5.6"/>
+      <path d="M17.4 6.8a7.4 7.4 0 0 1 0 10.4"/>
+    </g>
+    <path class="slash" d="M4.5 4.5l15 15"/>
+  </svg>
+</button>
 
 <script>
 (function () {
@@ -1210,6 +1252,291 @@
     stepFireworks(dt, now);
   }
 
+  /* ================= Musik: Auld Lang Syne (WebAudio) =================
+     Melodi tradisional domain publik, diaransemen & digenerate
+     sepenuhnya dengan kode (tanpa file audio): piano lembut dari
+     osilator berharmonik + envelope, pad string hangat di bawahnya,
+     lonceng sangat pelan di awal frasa, reverb hasil generate.
+     Mulai hanya setelah Click (aturan autoplay + momen hitung
+     mundur), fade-in halus, lalu berputar terus; putaran genap
+     ditambah arpeggio harpa pelan sebagai variasi. */
+  var musicBtn = document.getElementById("musicBtn");
+  var music = {
+    ctx: null, bus: null, muteGain: null, master: null, analyser: null,
+    started: false, muted: false, timer: 0,
+    loopStart: 0, loopIndex: 0, eventIdx: 0, scheduledNotes: 0
+  };
+  var SEC_PER_BEAT = 60 / 72;          /* tempo lambat, emosional */
+  var LOOP_BEATS = 65;                 /* pickup + 16 bar + napas */
+
+  /* Melodi [MIDI, ketukan]: D4=62 E4=64 F#4=66 G4=67 A4=69 B4=71
+     D5=74 E5=76. Verse lalu chorus, sesuai melodi tradisionalnya. */
+  var MELODY = [
+    [62, 1],                                            /* pickup */
+    [67, 1.5], [66, .5], [67, 1], [71, 1],
+    [69, 1.5], [67, .5], [69, 1], [71, .5], [69, .5],
+    [67, 1.5], [67, .5], [71, 1], [74, 1],
+    [76, 3], [76, 1],
+    [74, 1.5], [71, .5], [71, 1], [67, 1],
+    [69, 1.5], [67, .5], [69, 1], [71, .5], [69, .5],
+    [67, 1.5], [64, .5], [64, 1], [62, 1],
+    [67, 3], [76, 1],                                   /* + pickup chorus */
+    [74, 1.5], [71, .5], [71, 1], [67, 1],
+    [69, 1.5], [67, .5], [69, 1], [76, 1],
+    [74, 1.5], [71, .5], [71, 1], [74, 1],
+    [76, 3], [76, 1],
+    [74, 1.5], [71, .5], [71, 1], [67, 1],
+    [69, 1.5], [67, .5], [69, 1], [71, .5], [69, .5],
+    [67, 1.5], [64, .5], [64, 1], [62, 1],
+    [67, 3]                                             /* + 1 ketukan napas */
+  ];
+  /* Akor per bar: [ketukan mulai, nada pad, nada bass, durasi ketukan] */
+  var CHORDS = {
+    G:  { pad: [55, 59, 62], bass: 43 },
+    D:  { pad: [54, 57, 62], bass: 50 },
+    C:  { pad: [55, 60, 64], bass: 48 },
+    Em: { pad: [52, 55, 59], bass: 52 }
+  };
+  var PROGRESSION = [
+    [0, "G", 5], [5, "D", 4], [9, "G", 4], [13, "C", 4],
+    [17, "G", 4], [21, "D", 4], [25, "Em", 2], [27, "C", 2], [29, "G", 4],
+    [33, "G", 4], [37, "D", 4], [41, "G", 4], [45, "C", 4],
+    [49, "G", 4], [53, "D", 4], [57, "Em", 2], [59, "C", 2], [61, "G", 4]
+  ];
+  /* Lonceng pelan di awal frasa: [ketukan, MIDI] */
+  var BELLS = [[1, 79], [13, 76], [17, 74], [29, 79], [33, 76], [45, 76], [49, 74], [61, 79]];
+
+  /* Daftar event satu putaran, terurut waktu */
+  var musicEvents = [];
+  (function buildEvents() {
+    var beat = 0;
+    MELODY.forEach(function (n, i) {
+      musicEvents.push({ beat: beat, kind: "piano", midi: n[0], dur: n[1], vel: 0.92 + 0.08 * Math.sin(i * 1.7) });
+      beat += n[1];
+    });
+    PROGRESSION.forEach(function (p) {
+      musicEvents.push({ beat: p[0], kind: "pad", chord: p[1], dur: p[2] });
+      musicEvents.push({ beat: p[0], kind: "bass", midi: CHORDS[p[1]].bass, dur: p[2] });
+    });
+    BELLS.forEach(function (b) {
+      musicEvents.push({ beat: b[0], kind: "bell", midi: b[1], dur: 4 });
+    });
+    musicEvents.sort(function (a, b) { return a.beat - b.beat; });
+  })();
+
+  function midiHz(m) { return 440 * Math.pow(2, (m - 69) / 12); }
+
+  /* Piano lembut: fundamental + harmonik menurun, lowpass hangat,
+     decay panjang seperti senar + pedal */
+  function playPiano(when, midi, durBeats, vel) {
+    var ctx = music.ctx, hz = midiHz(midi);
+    var out = ctx.createGain();
+    var lp = ctx.createBiquadFilter();
+    lp.type = "lowpass"; lp.frequency.value = 2600; lp.Q.value = 0.4;
+    out.connect(lp); lp.connect(music.bus);
+    var peak = 0.17 * vel;
+    var tail = Math.max(1.6, durBeats * SEC_PER_BEAT + 1.1);
+    out.gain.setValueAtTime(0, when);
+    out.gain.linearRampToValueAtTime(peak, when + 0.012);
+    out.gain.exponentialRampToValueAtTime(peak * 0.32, when + 0.45);
+    out.gain.exponentialRampToValueAtTime(0.0004, when + tail);
+    [[1, 1, "sine"], [2, 0.38, "sine"], [3, 0.13, "sine"], [4, 0.05, "triangle"]]
+      .forEach(function (h) {
+        var osc = ctx.createOscillator();
+        var g = ctx.createGain();
+        osc.type = h[2]; osc.frequency.value = hz * h[0];
+        g.gain.value = h[1];
+        osc.connect(g); g.connect(out);
+        osc.start(when); osc.stop(when + tail + 0.1);
+      });
+    music.scheduledNotes++;
+  }
+
+  /* Bass lembut: satu nada panjang per akor, sangat pelan */
+  function playBass(when, midi, durBeats) {
+    var ctx = music.ctx;
+    var osc = ctx.createOscillator(), osc2 = ctx.createOscillator();
+    var g = ctx.createGain(), lp = ctx.createBiquadFilter();
+    osc.type = "sine"; osc.frequency.value = midiHz(midi);
+    osc2.type = "triangle"; osc2.frequency.value = midiHz(midi) * 2;
+    var g2 = ctx.createGain(); g2.gain.value = 0.25;
+    lp.type = "lowpass"; lp.frequency.value = 700;
+    var dur = durBeats * SEC_PER_BEAT;
+    g.gain.setValueAtTime(0, when);
+    g.gain.linearRampToValueAtTime(0.085, when + 0.06);
+    g.gain.setTargetAtTime(0.045, when + 0.1, 0.8);
+    g.gain.setTargetAtTime(0, when + dur - 0.25, 0.22);
+    osc.connect(g); osc2.connect(g2); g2.connect(g);
+    g.connect(lp); lp.connect(music.bus);
+    osc.start(when); osc2.start(when);
+    osc.stop(when + dur + 1); osc2.stop(when + dur + 1);
+    music.scheduledNotes++;
+  }
+
+  /* Pad string: nada akor berdetune halus, attack/release lambat */
+  function playPad(when, chordName, durBeats) {
+    var ctx = music.ctx, dur = durBeats * SEC_PER_BEAT;
+    CHORDS[chordName].pad.forEach(function (midi) {
+      [-5, 5].forEach(function (cents) {
+        var osc = ctx.createOscillator(), g = ctx.createGain();
+        var lp = ctx.createBiquadFilter();
+        osc.type = "triangle";
+        osc.frequency.value = midiHz(midi);
+        osc.detune.value = cents;
+        lp.type = "lowpass"; lp.frequency.value = 950;
+        g.gain.setValueAtTime(0, when);
+        g.gain.linearRampToValueAtTime(0.021, when + Math.min(1.1, dur * 0.4));
+        g.gain.setValueAtTime(0.021, when + Math.max(0, dur - 0.7));
+        g.gain.linearRampToValueAtTime(0, when + dur + 0.9);
+        osc.connect(lp); lp.connect(g); g.connect(music.bus);
+        osc.start(when); osc.stop(when + dur + 1);
+      });
+      music.scheduledNotes++;
+    });
+  }
+
+  /* Lonceng/chime sangat pelan: partial inharmonik khas bell */
+  function playBell(when, midi) {
+    var ctx = music.ctx, hz = midiHz(midi);
+    [[1, 0.028], [2.76, 0.01], [5.4, 0.003]].forEach(function (p) {
+      var osc = ctx.createOscillator(), g = ctx.createGain();
+      osc.type = "sine"; osc.frequency.value = hz * p[0];
+      g.gain.setValueAtTime(0, when);
+      g.gain.linearRampToValueAtTime(p[1], when + 0.008);
+      g.gain.exponentialRampToValueAtTime(0.0003, when + 3.2);
+      osc.connect(g); g.connect(music.bus);
+      osc.start(when); osc.stop(when + 3.4);
+    });
+    music.scheduledNotes++;
+  }
+
+  /* Scheduler lookahead: interval ringan, jadwalkan 0,18 detik ke depan */
+  function scheduleMusic() {
+    if (!music.ctx) return;
+    var ahead = music.ctx.currentTime + 0.18;
+    for (;;) {
+      var ev = musicEvents[music.eventIdx];
+      var when = music.loopStart + ev.beat * SEC_PER_BEAT;
+      if (when > ahead) break;
+      if (ev.kind === "piano") playPiano(when, ev.midi, ev.dur, ev.vel);
+      else if (ev.kind === "bass") playBass(when, ev.midi, ev.dur);
+      else if (ev.kind === "bell") playBell(when, ev.midi);
+      else if (ev.kind === "pad") {
+        playPad(when, ev.chord, ev.dur);
+        /* Variasi putaran genap: arpeggio harpa pelan dari nada akor */
+        if (music.loopIndex % 2 === 1) {
+          var tones = CHORDS[ev.chord].pad;
+          for (var b = 0; b < ev.dur; b++) {
+            playBell(when + b * SEC_PER_BEAT, tones[b % tones.length] + 12);
+          }
+        }
+      }
+      music.eventIdx++;
+      if (music.eventIdx >= musicEvents.length) {
+        music.eventIdx = 0;
+        music.loopIndex++;
+        music.loopStart += LOOP_BEATS * SEC_PER_BEAT;
+      }
+    }
+  }
+
+  function startMusic() {
+    if (music.started) {           /* jangan pernah dobel loop */
+      if (music.ctx && music.ctx.state === "suspended") {
+        music.ctx.resume().catch(function () {});
+      }
+      return;
+    }
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC) return;               /* browser tanpa WebAudio: halaman tetap jalan */
+    try {
+      var ctx = new AC();
+      music.ctx = ctx;
+      music.bus = ctx.createGain();          /* semua instrumen + reverb masuk sini */
+      music.muteGain = ctx.createGain();
+      music.master = ctx.createGain();
+      music.analyser = ctx.createAnalyser();
+      music.analyser.fftSize = 512;
+      var comp = ctx.createDynamicsCompressor();
+      comp.threshold.value = -20; comp.ratio.value = 4;
+      comp.attack.value = 0.01; comp.release.value = 0.24;
+      music.bus.connect(music.muteGain);
+      music.muteGain.connect(music.master);
+      music.master.connect(music.analyser);
+      music.analyser.connect(comp);
+      comp.connect(ctx.destination);
+
+      /* Reverb generate: impulse noise meluruh ±2,8 detik, wet pelan */
+      var irLen = Math.floor(ctx.sampleRate * 2.8);
+      var ir = ctx.createBuffer(2, irLen, ctx.sampleRate);
+      for (var ch = 0; ch < 2; ch++) {
+        var data = ir.getChannelData(ch);
+        for (var i = 0; i < irLen; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / irLen, 2.6);
+        }
+      }
+      var verb = ctx.createConvolver(); verb.buffer = ir;
+      var wet = ctx.createGain(); wet.gain.value = 0.32;
+      music.bus.connect(verb); verb.connect(wet); wet.connect(music.muteGain);
+
+      music.muteGain.gain.value = music.muted ? 0 : 1;
+      /* Fade-in mengikuti hitung mundur: tidak pernah meledak keras */
+      music.master.gain.setValueAtTime(0, ctx.currentTime);
+      music.master.gain.linearRampToValueAtTime(0.85, ctx.currentTime + 2.6);
+
+      music.started = true;
+      music.loopStart = ctx.currentTime + 0.12;
+      music.loopIndex = 0; music.eventIdx = 0;
+      scheduleMusic();
+      music.timer = setInterval(scheduleMusic, 40);
+      if (ctx.state === "suspended") ctx.resume().catch(function () {});
+    } catch (err) {
+      music.started = false;       /* audio terblokir: diam saja, tanpa error */
+    }
+  }
+
+  /* Tombol mute/unmute: scheduler tetap jalan, jadi unmute
+     melanjutkan lagu dari posisi yang sama */
+  musicBtn.addEventListener("click", function () {
+    music.muted = !music.muted;
+    musicBtn.classList.toggle("muted", music.muted);
+    musicBtn.setAttribute("aria-pressed", music.muted ? "true" : "false");
+    var label = music.muted ? "Nyalakan musik" : "Matikan musik";
+    musicBtn.setAttribute("aria-label", label);
+    musicBtn.title = label;
+    if (music.ctx && music.muteGain) {
+      var t = music.ctx.currentTime;
+      music.muteGain.gain.cancelScheduledValues(t);
+      music.muteGain.gain.setValueAtTime(music.muteGain.gain.value, t);
+      music.muteGain.gain.linearRampToValueAtTime(music.muted ? 0 : 1, t + 0.35);
+      if (!music.muted && music.ctx.state === "suspended") {
+        music.ctx.resume().catch(function () {});
+      }
+    }
+  });
+
+  /* Hook kecil untuk pengujian (status audio graph, bukan UI) */
+  window.__kembangMusic = {
+    state: function () {
+      var level = 0;
+      if (music.analyser) {
+        var buf = new Uint8Array(music.analyser.fftSize);
+        music.analyser.getByteTimeDomainData(buf);
+        var sum = 0;
+        for (var i = 0; i < buf.length; i++) {
+          var v = (buf[i] - 128) / 128; sum += v * v;
+        }
+        level = Math.sqrt(sum / buf.length);
+      }
+      return {
+        started: music.started, muted: music.muted,
+        ctxState: music.ctx ? music.ctx.state : "none",
+        scheduledNotes: music.scheduledNotes,
+        loopIndex: music.loopIndex, level: level
+      };
+    }
+  };
+
   /* ================= Alur pertunjukan ================= */
   function showCenter(text, cls, holdMs, done) {
     centerSpan.textContent = text;
@@ -1229,6 +1556,7 @@
     if (started || !name) return;
     started = true;
     userName = name;
+    startMusic(); /* gesture Click: musik fade-in bareng hitung mundur */
     startTime = performance.now();
     document.body.classList.add("started");
     nameInput.blur();
@@ -1280,13 +1608,24 @@
   });
 
   document.addEventListener("keydown", function (e) {
-    if (e.target === nameInput || e.target === envelopeBtn) return; /* mengetik / spasi di amplop (buka-tutup) tidak memicu kembang api */
+    if (e.target === nameInput || e.target === envelopeBtn || e.target === musicBtn) return; /* mengetik / spasi di amplop & tombol musik tidak memicu kembang api */
     if (started && e.key === " ") { e.preventDefault(); launch(); }
   });
 
   document.addEventListener("visibilitychange", function () {
-    if (document.hidden) { cancelAnimationFrame(rafId); rafId = 0; }
-    else if (!rafId) { lastT = 0; rafId = requestAnimationFrame(frame); }
+    if (document.hidden) {
+      cancelAnimationFrame(rafId); rafId = 0;
+      /* Musik ikut jeda: currentTime membeku, jadi saat kembali
+         lagu lanjut dari posisi yang sama tanpa lompatan */
+      if (music.ctx && music.ctx.state === "running") {
+        music.ctx.suspend().catch(function () {});
+      }
+    } else {
+      if (!rafId) { lastT = 0; rafId = requestAnimationFrame(frame); }
+      if (music.started && music.ctx && music.ctx.state === "suspended") {
+        music.ctx.resume().catch(function () {});
+      }
+    }
   });
 
   function resize() {
