@@ -9,9 +9,9 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@1,700&display=swap" rel="stylesheet" />
 <title>Happy New Year 2027</title>
-<meta name="description" content="Isi namamu, klik, dan lihat kembang api Tahun Baru 2027 yang digambar pakai kode." />
+<meta name="description" content="Isi namamu, klik, buka suratnya, dan lihat kembang api Tahun Baru 2027 yang digambar pakai kode." />
 <meta property="og:title" content="Happy New Year 2027" />
-<meta property="og:description" content="Isi namamu, klik, dan lihat kembang apinya." />
+<meta property="og:description" content="Isi namamu, klik, lalu buka suratnya." />
 <meta property="og:type" content="website" />
 <meta name="theme-color" content="#04101f" />
 <style>
@@ -68,22 +68,159 @@
     text-wrap: balance;
     text-shadow: 0 0 24px rgba(150,220,255,.95), 0 0 70px rgba(90,180,255,.7), 0 0 130px rgba(255,170,80,.45);
   }
+  /* ---------- Surat (amplop) berisi kata ucapan ----------
+     Setelah Click + hitung mundur + judul, yang muncul amplop tertutup
+     di area tengah bawah judul. Klik amplop: penutup (flap) terbuka
+     berputar ke atas, lalu kata-kata meluncur naik keluar dari mulut
+     amplop (terpotong rapi oleh #wishClip di garis mulutnya, dan bagian
+     bawahnya tertutup kantong depan amplop). Klik lagi: kata-kata turun
+     masuk, flap menutup. Semua transisi CSS, jadi klik cepat di tengah
+     animasi tinggal membalik arah dari posisi saat itu — tidak nyangkut. */
+  #letterWrap {
+    display: none; /* baru dirender saat waktunya muncul (showEnvelope) */
+    position: fixed; left: 50%; top: 63.5%; z-index: 9;
+    transform: translate(-50%, calc(-50% + 28px)) scale(.94);
+    opacity: 0; visibility: hidden;
+    transition: opacity .7s ease, transform .7s cubic-bezier(.22, .61, .36, 1),
+                visibility 0s linear .7s;
+  }
+  #letterWrap.show {
+    opacity: 1; visibility: visible;
+    transform: translate(-50%, -50%) scale(1);
+    transition-delay: 0s;
+  }
+  #envelopeBtn {
+    position: relative; display: block;
+    width: clamp(262px, 84vw, 380px); aspect-ratio: 1.62;
+    background: none; border: 0; padding: 0; cursor: pointer; font: inherit;
+    perspective: 1000px; -webkit-tap-highlight-color: transparent;
+  }
+  /* Bob halus di lapisan visual saja; kotak tombolnya sendiri diam
+     supaya target sentuh stabil */
+  .env-bob {
+    position: absolute; inset: 0; display: block;
+    transform-style: preserve-3d;
+    transition: transform .4s ease;
+    animation: envBob 3.2s ease-in-out infinite;
+  }
+  @keyframes envBob {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-7px); }
+  }
+  #envelopeBtn.open .env-bob { animation: none; }
+  #envelopeBtn:focus-visible {
+    outline: 2px solid rgba(255, 214, 160, .9); outline-offset: 8px; border-radius: 14px;
+  }
+  .env-back, .env-front, .env-flap { position: absolute; pointer-events: none; }
+  .env-back {
+    inset: 0; z-index: 1; border-radius: 12px;
+    background: linear-gradient(180deg, #cdb287, #e3cfa5 30%, #dcc398);
+    box-shadow: 0 24px 50px rgba(0,0,0,.45), 0 0 44px rgba(255,190,110,.28),
+                inset 0 0 0 1px rgba(146,110,62,.45);
+  }
+  /* Lapisan dalam amplop, kelihatan saat flap terbuka */
+  .env-back::before {
+    content: ""; position: absolute; inset: 6px; border-radius: 8px;
+    background: linear-gradient(180deg, rgba(122,90,52,.55), rgba(122,90,52,.08) 55%);
+  }
+  /* Jendela potong kata-kata: dasarnya di mulut amplop, kata-kata
+     meluncur naik melewatinya. Klik di area ini tembus ke langit
+     (pointer-events none) supaya tap kembang api tetap jalan. */
+  #wishClip {
+    position: absolute; left: 50%; bottom: calc(100% - 6px); z-index: 2;
+    transform: translateX(-50%);
+    width: min(720px, 96vw); height: min(54vh, 440px);
+    overflow: hidden; pointer-events: none;
+    display: flex; align-items: flex-end; justify-content: center;
+    padding: 0 10px;
+  }
   #wish {
-    /* Kata ucapan di tengah layar (vertikal + horizontal), di bawah judul.
-       Teks polos italic tanpa border/panel; shadow diperkuat secukupnya
-       agar tetap terbaca di atas kembang api dan pegunungan. */
-    position: fixed; left: 50%; top: 50%; z-index: 9; pointer-events: none;
-    width: max-content; max-width: min(680px, 90vw); text-align: center;
+    /* Kata ucapan: teks polos italic tanpa border/panel, shadow kuat
+       agar tetap terbaca di atas kembang api dan pegunungan. Tertutup:
+       bergeser turun penuh ke dalam amplop (terpotong #wishClip). */
+    display: block; flex: none; width: max-content; max-width: min(640px, 90vw);
+    text-align: center;
     font-family: Georgia, "Iowan Old Style", "Times New Roman", serif;
-    font-size: clamp(18px, 4.8vw, 27px); font-style: italic; font-weight: 500;
-    line-height: 1.5; letter-spacing: .01em; padding: 0 8px;
+    font-size: clamp(18px, 4.8vw, 26px); font-style: italic; font-weight: 500;
+    line-height: 1.5; letter-spacing: .01em; padding: 0 8px 12px;
     color: #fff6e6;
     text-shadow: 0 1px 3px rgba(0,0,0,.95), 0 2px 14px rgba(0,0,0,.9),
                  0 0 34px rgba(2, 16, 34, .9), 0 0 26px rgba(255, 190, 110, .45),
                  0 0 60px rgba(140, 205, 255, .35);
-    opacity: 0; transform: translate(-50%, -50%);
+    opacity: 0; transform: translateY(calc(100% + 36px));
+    transition: transform .75s cubic-bezier(.22, .61, .36, 1), opacity .45s ease;
   }
-  #wish.on { opacity: 1; }
+  /* Kalimat khusus yang panjang: huruf sedikit lebih kecil supaya
+     muat utuh di HP tanpa menabrak judul */
+  #wish.long { font-size: clamp(16.5px, 4.35vw, 22.5px); line-height: 1.55; }
+  #envelopeBtn.open #wish {
+    opacity: 1; transform: translateY(0);
+    transition-delay: .34s, .34s; /* naik setelah flap mulai terbuka */
+  }
+  .env-front {
+    inset: 0; z-index: 3;
+    clip-path: polygon(0 14%, 50% 57%, 100% 14%, 100% calc(100% - 10px),
+                       calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px));
+    background: linear-gradient(118deg, #f8eed6 0%, #efdfba 46%, #e2c99d 100%);
+    filter: drop-shadow(0 -2px 3px rgba(122,90,52,.35));
+  }
+  /* Garis lipatan kantong amplop */
+  .env-front::before {
+    content: ""; position: absolute; inset: 0; opacity: .5;
+    background:
+      linear-gradient(to top right, transparent calc(50% - 1px), rgba(146,110,62,.4) 50%, transparent calc(50% + 1px)),
+      linear-gradient(to top left, transparent calc(50% - 1px), rgba(146,110,62,.4) 50%, transparent calc(50% + 1px));
+  }
+  .env-front::after {
+    content: ""; position: absolute; inset: 7px; border-radius: 8px;
+    border: 1px solid rgba(170,130,74,.4);
+  }
+  .env-flap {
+    top: 0; left: 0; right: 0; height: 57%; z-index: 4;
+    clip-path: polygon(0 0, 100% 0, 50% 100%);
+    background: linear-gradient(180deg, #f3e3c2, #e7d0a4 70%, #dec096);
+    transform-origin: 50% 0;
+    filter: drop-shadow(0 3px 4px rgba(122,90,52,.35));
+    /* Menutup: tunggu kata-kata turun dulu, baru flap berputar turun */
+    transition: transform .55s cubic-bezier(.4, 0, .2, 1) .42s, z-index 0s linear .42s,
+                filter .55s ease .42s;
+  }
+  #envelopeBtn.open .env-flap {
+    transform: rotateX(180deg); z-index: 1; /* di belakang kata-kata */
+    /* Sisi belakang flap lebih gelap supaya baris terakhir kata-kata
+       tetap kontras di atasnya */
+    filter: drop-shadow(0 3px 4px rgba(122,90,52,.35)) brightness(.72);
+    transition: transform .55s cubic-bezier(.4, 0, .2, 1) 0s, z-index 0s linear .28s,
+                filter .55s ease 0s;
+  }
+  .env-seal {
+    position: absolute; z-index: 5; left: 50%; top: 57%;
+    transform: translate(-50%, -50%);
+    width: 54px; height: 54px; border-radius: 50%; pointer-events: none;
+    display: flex; align-items: center; justify-content: center;
+    background: radial-gradient(circle at 35% 30%, #e2707e, #b83a4b 62%, #932c3c);
+    box-shadow: 0 4px 12px rgba(0,0,0,.35), 0 0 18px rgba(255,120,140,.45),
+                inset 0 0 0 3px rgba(255,255,255,.18);
+    transition: opacity .35s ease .55s, transform .35s ease .55s;
+    animation: sealPulse 2.2s ease-in-out infinite;
+  }
+  @keyframes sealPulse {
+    0%, 100% { box-shadow: 0 4px 12px rgba(0,0,0,.35), 0 0 12px rgba(255,120,140,.35), inset 0 0 0 3px rgba(255,255,255,.18); }
+    50% { box-shadow: 0 4px 12px rgba(0,0,0,.35), 0 0 26px rgba(255,120,140,.65), inset 0 0 0 3px rgba(255,255,255,.18); }
+  }
+  .env-seal svg { width: 24px; height: 24px; fill: #ffe9ec; }
+  #envelopeBtn.open .env-seal {
+    opacity: 0; transform: translate(-50%, -50%) scale(.55);
+    transition-delay: 0s;
+  }
+  .env-for {
+    position: absolute; z-index: 4; left: 0; right: 0; bottom: 8%;
+    text-align: center; pointer-events: none; padding: 0 18px;
+    font-family: "Playfair Display", Georgia, serif;
+    font-style: italic; font-weight: 700;
+    font-size: clamp(17px, 4.6vw, 21px); color: #86643a;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
   /* Efek muncul per kata: fade-in sambil naik sedikit, blur → tajam,
      berurutan (delay per kata di-set dari JS, total ±1,5 detik).
      Setelah selesai teks diam stabil, tidak bergerak lagi. */
@@ -100,7 +237,7 @@
   /* Nama user: glow hangat menyala di akhir rangkaian kata
      (delay = akhir stagger, di-set dari JS lewat --glow-delay),
      lalu menetap sebagai glow lembut yang tetap terbaca. */
-  #wish .nm { animation: nameGlow .95s ease both; animation-delay: var(--glow-delay, 1.2s); }
+  #wish.on .nm { animation: nameGlow .95s ease both; animation-delay: var(--glow-delay, 1.2s); }
   @keyframes nameGlow {
     0% {
       color: #fff6e6;
@@ -204,12 +341,31 @@
     /* Judul dua baris di HP: "Happy New Year" / "2027" */
     #greeting h1 .year { display: block; }
   }
+  /* Layar pendek: amplop turun & mengecil supaya kata-kata yang naik
+     tidak menabrak judul */
+  @media (max-height: 720px) {
+    #letterWrap { top: 66%; }
+    #envelopeBtn { width: clamp(240px, 82vw, 320px); }
+  }
+  @media (max-height: 480px) {
+    #greeting { top: calc(14px + env(safe-area-inset-top, 0px)); }
+    #greeting h1 { font-size: clamp(26px, 6vw, 40px); }
+    #letterWrap { top: 68%; }
+    #envelopeBtn { width: clamp(210px, 60vw, 260px); }
+    #wish { font-size: 16px; }
+    #wish.long { font-size: 15px; }
+  }
   @media (prefers-reduced-motion: reduce) {
     #clickBtn { animation: none; }
     #centerText span.pop { animation-duration: .01s; }
+    /* Amplop tetap bisa dibuka/ditutup, tanpa animasi panjang */
+    .env-bob, .env-seal { animation: none; }
+    #letterWrap, #wish, .env-flap, .env-seal {
+      transition-duration: .01s !important; transition-delay: 0s !important;
+    }
     /* Kata-kata tampil langsung, tanpa stagger/blur/glow animasi */
     #wish .w { opacity: 1; }
-    #wish.on .w, #wish .nm { animation: none; }
+    #wish.on .w, #wish.on .nm { animation: none; }
     #wish .nm {
       color: #ffedcb;
       text-shadow: 0 1px 3px rgba(0,0,0,.95), 0 0 20px rgba(255,196,110,.75),
@@ -231,7 +387,18 @@
   <h1><span class="line">Happy New Year</span> <span class="year">2027</span></h1>
 </header>
 
-<p id="wish" aria-live="polite"></p>
+<div id="letterWrap">
+  <button id="envelopeBtn" type="button" aria-expanded="false" aria-label="Buka surat">
+    <span class="env-bob">
+      <span class="env-back" aria-hidden="true"></span>
+      <span id="wishClip" aria-hidden="true"><span id="wish" aria-live="polite"></span></span>
+      <span class="env-front" aria-hidden="true"></span>
+      <span class="env-flap" aria-hidden="true"></span>
+      <span class="env-seal" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg></span>
+      <span class="env-for" id="envFor" aria-hidden="true"></span>
+    </span>
+  </button>
+</div>
 
 <div id="startWrap">
   <form id="nameForm" autocomplete="off">
@@ -254,6 +421,10 @@
   var nameInput = document.getElementById("nameInput");
   var clickBtn = document.getElementById("clickBtn");
   var wishEl = document.getElementById("wish");
+  var letterWrap = document.getElementById("letterWrap");
+  var envelopeBtn = document.getElementById("envelopeBtn");
+  var wishClip = document.getElementById("wishClip");
+  var envFor = document.getElementById("envFor");
   var statusEl = document.getElementById("status");
   var centerSpan = document.getElementById("centerSpan");
 
@@ -275,23 +446,24 @@
     "{name}, the stars have big plans for you in 2027. Go get them!"
   ];
 
-  /* Nama khusus: kalimat permintaan maaf yang sama untuk kelimanya,
-     menggantikan pilihan acak. Pencocokan persis setelah trim dan
-     huruf kecil semua, jadi "Risa", "RISA", " risa " tetap kena,
-     sedangkan "Risa Putri" tidak. */
+  /* Nama khusus: persis nama ini saja (setelah trim + lowercase, jadi
+     "Risa"/"RISA"/" risa " kena, "Risa Putri" tidak) selalu menampilkan
+     kalimat khusus yang sama, bukan pilihan acak di atas. */
   var SPECIAL_NAMES = ["risa", "dedel", "delia", "iblis", "setan"];
   var SPECIAL_WISH = "{name}, before this year comes to an end, I just want to say I’m sorry. For every wrong word, every hurtful action, and everything that should never have happened. Thank you for once being part of my life. — by Adam";
 
-  function showWish() {
-    var nameKey = userName.trim().toLowerCase().replace(/\s+/g, " ");
-    var wishText;
-    if (SPECIAL_NAMES.indexOf(nameKey) !== -1) {
-      wishText = SPECIAL_WISH;
+  /* Siapkan kata-kata di dalam amplop (belum kelihatan). Dipilih sekali
+     saja, jadi buka-tutup berulang menampilkan kalimat yang sama. */
+  function prepareWish() {
+    var template;
+    var isSpecial = SPECIAL_NAMES.indexOf(userName.trim().toLowerCase()) !== -1;
+    if (isSpecial) {
+      template = SPECIAL_WISH;
     } else {
       var idx = Math.floor(Math.random() * WISHES.length);
       if (idx === lastWishIdx) idx = (idx + 1) % WISHES.length;
       lastWishIdx = idx;
-      wishText = WISHES[idx];
+      template = WISHES[idx];
     }
 
     /* Pecah kalimat jadi token per kata; kata-kata nama ditandai khusus.
@@ -299,7 +471,7 @@
        token nama terakhir, supaya stagger rapi dan glow hanya di nama.
        Semua teks dirender via textContent — nama user tidak pernah
        ditafsirkan sebagai HTML. */
-    var parts = wishText.split("{name}");
+    var parts = template.split("{name}");
     var before = parts[0], after = parts[1] || "";
     var tokens = [];
     function addWords(text, isName) {
@@ -325,14 +497,17 @@
     var lastStartMs = stepMs * (tokens.length - 1);
 
     wishEl.classList.remove("on");
+    wishEl.classList.toggle("long", isSpecial);
     wishEl.textContent = "";
-    /* Glow nama menyala tepat saat kata terakhir mulai muncul */
-    wishEl.style.setProperty("--glow-delay", Math.round(lastStartMs) + "ms");
+    /* Stagger kata dimulai 340ms setelah amplop diklik, selaras dengan
+       kata-kata yang meluncur naik; glow nama menyala saat kata
+       terakhir mulai muncul */
+    wishEl.style.setProperty("--glow-delay", Math.round(340 + lastStartMs) + "ms");
     tokens.forEach(function (tok, i) {
       if (i > 0) wishEl.appendChild(document.createTextNode(" "));
       var span = document.createElement("span");
       span.className = "w";
-      span.style.animationDelay = Math.round(i * stepMs) + "ms";
+      span.style.animationDelay = Math.round(340 + i * stepMs) + "ms";
       if (tok.isName) {
         var nm = document.createElement("span");
         nm.className = "nm";
@@ -344,9 +519,38 @@
       if (tok.suffix) span.appendChild(document.createTextNode(tok.suffix));
       wishEl.appendChild(span);
     });
-    void wishEl.offsetWidth; /* restart animasi */
-    wishEl.classList.add("on");
+    /* Kelas "on" (stagger per kata) baru dipasang saat amplop dibuka */
   }
+
+  /* Amplop tertutup muncul setelah judul; kata-kata di dalamnya */
+  function showEnvelope() {
+    prepareWish();
+    envFor.textContent = "For " + userName;
+    envelopeBtn.setAttribute("aria-label", "Buka surat untuk " + userName);
+    letterWrap.style.display = "block";
+    /* Dua frame supaya keadaan awal sempat terlukis, transisi masuk jalan */
+    requestAnimationFrame(function () {
+      requestAnimationFrame(function () { letterWrap.classList.add("show"); });
+    });
+  }
+
+  /* Klik amplop: buka <-> tutup. Transisi CSS yang membalik arah,
+     jadi klik cepat di tengah animasi tidak membuat state nyangkut. */
+  var letterOpen = false;
+  envelopeBtn.addEventListener("click", function () {
+    letterOpen = !letterOpen;
+    envelopeBtn.classList.toggle("open", letterOpen);
+    envelopeBtn.setAttribute("aria-expanded", letterOpen ? "true" : "false");
+    envelopeBtn.setAttribute("aria-label",
+      (letterOpen ? "Tutup surat untuk " : "Buka surat untuk ") + userName);
+    wishClip.setAttribute("aria-hidden", letterOpen ? "false" : "true");
+    if (letterOpen) {
+      /* Ulangi efek muncul per kata tiap amplop dibuka */
+      wishEl.classList.remove("on");
+      void wishEl.offsetWidth;
+      wishEl.classList.add("on");
+    }
+  });
   var nextAuto = 0, lastStatus = 0, rafId = 0, lastT = 0;
 
   /* Palet sinematik: biru es + emas hangat (gaya video kedua) */
@@ -866,12 +1070,12 @@
         showCenter(steps[i], "pop", 640, next);
         i++;
       } else {
-        /* Urutan masuk: judul beranimasi dulu (±1,35 detik), kata-kata
-           di tengah menyusul saat judul hampir selesai, supaya keduanya
-           tidak bertabrakan/terlalu ramai bersamaan. */
+        /* Urutan masuk: judul beranimasi dulu (±1,35 detik), amplop
+           tertutup menyusul saat judul hampir selesai. Kata-kata baru
+           keluar kalau amplopnya diklik. */
         document.body.classList.add("title-in");
         volley(reduced ? 4 : 7, 1500);
-        setTimeout(showWish, reduced ? 0 : 1050);
+        setTimeout(showEnvelope, reduced ? 0 : 1050);
         nextAuto = performance.now() + 1300;
       }
     })();
@@ -900,7 +1104,7 @@
   });
 
   document.addEventListener("keydown", function (e) {
-    if (e.target === nameInput) return; /* mengetik nama tidak memicu apa pun */
+    if (e.target === nameInput || e.target === envelopeBtn) return; /* mengetik / spasi di amplop (buka-tutup) tidak memicu kembang api */
     if (started && e.key === " ") { e.preventDefault(); launch(); }
   });
 
