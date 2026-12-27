@@ -123,9 +123,10 @@
     content: ""; position: absolute; inset: 6px; border-radius: 8px;
     background: linear-gradient(180deg, rgba(122,90,52,.55), rgba(122,90,52,.08) 55%);
   }
-  /* Jendela potong kata-kata: dasarnya di mulut amplop, kata-kata
-     meluncur naik melewatinya. Klik di area ini tembus ke langit
-     (pointer-events none) supaya tap kembang api tetap jalan. */
+  /* Jendela potong kertas surat: dasarnya di mulut amplop, kertas
+     meluncur naik melewatinya. Klik di area kosong jendela ini tembus
+     ke langit (pointer-events none) supaya tap kembang api tetap
+     jalan; kertasnya sendiri bisa diklik untuk menutup (lihat #wish). */
   #wishClip {
     position: absolute; left: 50%; bottom: calc(100% - 6px); z-index: 2;
     transform: translateX(-50%);
@@ -135,27 +136,47 @@
     padding: 0 10px;
   }
   #wish {
-    /* Kata ucapan: teks polos italic tanpa border/panel, shadow kuat
-       agar tetap terbaca di atas kembang api dan pegunungan. Tertutup:
-       bergeser turun penuh ke dalam amplop (terpotong #wishClip). */
-    display: block; flex: none; width: max-content; max-width: min(640px, 90vw);
+    /* Kertas surat: lembaran krem bergaris samar dengan bingkai dalam
+       tipis, quotes tertulis di atasnya pakai tinta cokelat gelap.
+       Garis kertas mengikuti tinggi baris teks (1.55em) dan hanya
+       digambar di area tulisan (background-clip: content-box).
+       Tertutup: kertas bergeser turun penuh ke dalam amplop
+       (terpotong #wishClip), sedikit miring seperti surat asli. */
+    display: block; flex: none; width: min(540px, 90vw);
     text-align: center;
     font-family: Georgia, "Iowan Old Style", "Times New Roman", serif;
     font-size: clamp(18px, 4.8vw, 26px); font-style: italic; font-weight: 500;
-    line-height: 1.5; letter-spacing: .01em; padding: 0 8px 12px;
-    color: #fff6e6;
-    text-shadow: 0 1px 3px rgba(0,0,0,.95), 0 2px 14px rgba(0,0,0,.9),
-                 0 0 34px rgba(2, 16, 34, .9), 0 0 26px rgba(255, 190, 110, .45),
-                 0 0 60px rgba(140, 205, 255, .35);
-    opacity: 0; transform: translateY(calc(100% + 36px));
+    --lh: 1.55; line-height: var(--lh);
+    letter-spacing: .01em; padding: 26px 30px 30px;
+    color: #3d2a18;
+    text-shadow: 0 1px 0 rgba(255, 255, 255, .45);
+    background-color: #fdf6e3;
+    background-image:
+      repeating-linear-gradient(180deg,
+        transparent 0, transparent calc(var(--lh) * 1em - 1px),
+        rgba(170, 128, 72, .20) calc(var(--lh) * 1em - 1px),
+        rgba(170, 128, 72, .20) calc(var(--lh) * 1em)),
+      linear-gradient(168deg, #fffaf0 0%, #fdf3da 55%, #f7e8c8 100%);
+    background-origin: content-box, border-box;
+    background-clip: content-box, border-box;
+    border: 1px solid rgba(170, 130, 74, .45);
+    border-radius: 5px 9px 7px 11px;
+    box-shadow: 0 20px 42px rgba(0, 0, 0, .48), 0 0 36px rgba(255, 190, 110, .28),
+                inset 0 0 0 6px rgba(253, 246, 227, .9),
+                inset 0 0 0 7px rgba(190, 148, 88, .38);
+    opacity: 0; transform: translateY(calc(100% + 36px)) rotate(-1deg);
     transition: transform .75s cubic-bezier(.22, .61, .36, 1), opacity .45s ease;
+    pointer-events: none; /* kertas tertutup tidak menangkap klik */
   }
   /* Kalimat khusus yang panjang: huruf sedikit lebih kecil supaya
-     muat utuh di HP tanpa menabrak judul */
-  #wish.long { font-size: clamp(16.5px, 4.35vw, 22.5px); line-height: 1.55; }
+     seluruhnya muat di kertas di HP tanpa menabrak judul */
+  #wish.long { font-size: clamp(16.5px, 4.35vw, 22.5px); }
   #envelopeBtn.open #wish {
-    opacity: 1; transform: translateY(0);
+    opacity: 1; transform: translateY(0) rotate(-1deg);
     transition-delay: .34s, .34s; /* naik setelah flap mulai terbuka */
+    /* Kertas yang sudah keluar bisa dipencet untuk menutup lagi;
+       kliknya naik (bubble) ke tombol amplop */
+    pointer-events: auto; cursor: pointer;
   }
   .env-front {
     inset: 0; z-index: 3;
@@ -234,24 +255,23 @@
     60% { opacity: 1; }
     100% { opacity: 1; transform: translateY(0); filter: blur(0); }
   }
-  /* Nama user: glow hangat menyala di akhir rangkaian kata
-     (delay = akhir stagger, di-set dari JS lewat --glow-delay),
-     lalu menetap sebagai glow lembut yang tetap terbaca. */
+  /* Nama user di atas kertas: tinta merah tua tebal, menyala halus
+     di akhir rangkaian kata (delay = akhir stagger, di-set dari JS
+     lewat --glow-delay), lalu menetap sebagai penekanan tinta. */
+  #wish .nm { font-weight: 700; }
   #wish.on .nm { animation: nameGlow .95s ease both; animation-delay: var(--glow-delay, 1.2s); }
   @keyframes nameGlow {
     0% {
-      color: #fff6e6;
-      text-shadow: 0 1px 3px rgba(0,0,0,.95), 0 0 10px rgba(255,190,110,.25);
+      color: #3d2a18;
+      text-shadow: 0 1px 0 rgba(255, 255, 255, .45);
     }
     55% {
-      color: #fff3d9;
-      text-shadow: 0 1px 3px rgba(0,0,0,.95), 0 0 30px rgba(255,190,90,.95),
-                   0 0 58px rgba(255,170,80,.55);
+      color: #c03448;
+      text-shadow: 0 0 14px rgba(192, 52, 72, .45), 0 1px 0 rgba(255, 255, 255, .45);
     }
     100% {
-      color: #ffedcb;
-      text-shadow: 0 1px 3px rgba(0,0,0,.95), 0 0 20px rgba(255,196,110,.75),
-                   0 0 44px rgba(255,170,80,.35);
+      color: #a52a3a;
+      text-shadow: 0 0 8px rgba(165, 42, 58, .28), 0 1px 0 rgba(255, 255, 255, .45);
     }
   }
 
@@ -341,19 +361,23 @@
     /* Judul dua baris di HP: "Happy New Year" / "2027" */
     #greeting h1 .year { display: block; }
   }
-  /* Layar pendek: amplop turun & mengecil supaya kata-kata yang naik
-     tidak menabrak judul */
+  /* Layar pendek: judul & amplop menyesuaikan supaya kertas yang
+     naik tidak menabrak judul dan tetap muat utuh */
   @media (max-height: 720px) {
+    #greeting { top: calc(64px + env(safe-area-inset-top, 0px)); }
+    #greeting h1 { font-size: clamp(28px, 7.5vw, 56px); }
     #letterWrap { top: 66%; }
     #envelopeBtn { width: clamp(240px, 82vw, 320px); }
+    #wish { padding: 20px 24px 22px; }
+    #wish.long { font-size: clamp(15px, 4vw, 20px); }
   }
   @media (max-height: 480px) {
     #greeting { top: calc(14px + env(safe-area-inset-top, 0px)); }
     #greeting h1 { font-size: clamp(26px, 6vw, 40px); }
     #letterWrap { top: 68%; }
     #envelopeBtn { width: clamp(210px, 60vw, 260px); }
-    #wish { font-size: 16px; }
-    #wish.long { font-size: 15px; }
+    #wish { font-size: 15px; --lh: 1.45; padding: 16px 22px 18px; }
+    #wish.long { font-size: 14px; }
   }
   @media (prefers-reduced-motion: reduce) {
     #clickBtn { animation: none; }
@@ -367,9 +391,8 @@
     #wish .w { opacity: 1; }
     #wish.on .w, #wish.on .nm { animation: none; }
     #wish .nm {
-      color: #ffedcb;
-      text-shadow: 0 1px 3px rgba(0,0,0,.95), 0 0 20px rgba(255,196,110,.75),
-                   0 0 44px rgba(255,170,80,.35);
+      color: #a52a3a;
+      text-shadow: 0 0 8px rgba(165, 42, 58, .28), 0 1px 0 rgba(255, 255, 255, .45);
     }
     /* Judul tampil langsung, tanpa animasi masuk */
     #greeting h1 .line, #greeting h1 .year { opacity: 1; }
