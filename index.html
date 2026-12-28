@@ -451,7 +451,7 @@
     bottom: calc(12px + max(env(safe-area-inset-bottom, 0px), var(--bottom-padding, 0px)));
     max-width: calc(100vw - 24px);
     font-family: ui-monospace, "Cascadia Code", Consolas, Menlo, monospace;
-    font-size: 12px; letter-spacing: .04em; color: rgba(255, 214, 160, .95);
+    font-size: 12px; letter-spacing: .01em; color: rgba(255, 214, 160, .95);
     background: rgba(3, 12, 24, .5); border-radius: 6px; padding: 3px 8px;
     text-shadow: 0 1px 8px rgba(0,0,0,.9); white-space: nowrap; overflow: hidden;
     opacity: 0; transition: opacity 1s ease .2s;
@@ -567,7 +567,7 @@
   </form>
 </div>
 
-<div id="status" aria-hidden="true">t 0.0s&nbsp;&nbsp;rising 0&nbsp;&nbsp;bursts 0&nbsp;&nbsp;sparks 0</div>
+<div id="status" aria-hidden="true">t 0.0s rise 0 burst 0 sparks 0 snd:off/0s</div>
 
 <button id="musicBtn" type="button" aria-pressed="false" aria-label="Matikan musik" title="Matikan musik">
   <svg viewBox="0 0 24 24" aria-hidden="true">
@@ -1388,11 +1388,22 @@
       if (now - lastStatus > 160) {
         lastStatus = now;
         var secs = ((now - startTime) / 1000).toFixed(1);
+        /* Format pendek supaya utuh terbaca di HP sempit (dulu
+           "snd run" kepotong jadi "snd r"). Angka setelah snd adalah
+           detik AudioContext: kalau angka itu berhenti naik padahal
+           t jalan terus, context-nya membeku. snd:tap = ketuk layar
+           untuk menghidupkan ulang audionya. */
         var snd = !music.wantPlay ? "off" : music.muted ? "mute" :
-          (music.ctx && music.ctx.state === "running" ? "run" : "wait");
-        statusEl.innerHTML = "t " + secs + "s&nbsp;&nbsp;rising " + rockets.length +
-          "&nbsp;&nbsp;bursts " + burstCount + "&nbsp;&nbsp;sparks " + sparks.length +
-          "&nbsp;&nbsp;snd " + snd;
+          music.ctxDead ? "tap" :
+          !music.ctx ? "wait" :
+          music.ctx.state === "running" ? "run" :
+          music.ctx.state === "interrupted" ? "int" :
+          music.ctx.state === "closed" ? "dead" : "wait";
+        var ctxSecs = music.ctx ? Math.floor(music.ctx.currentTime) : 0;
+        statusEl.textContent = "t " + secs + "s rise " + rockets.length +
+          " burst " + burstCount + " sparks " + sparks.length +
+          " snd:" + snd + "/" + ctxSecs + "s" +
+          (music.restarts ? " rst" + music.restarts : "");
       }
     }
     stepFireworks(dt, now);
@@ -1409,9 +1420,11 @@
   var musicBtn = document.getElementById("musicBtn");
   var music = {
     ctx: null, bus: null, muteGain: null, master: null, analyser: null,
-    started: false, muted: false, timer: 0,
+    started: false, muted: false, timer: 0, watchdog: 0,
     wantPlay: false, scheduling: false,
-    loopStart: 0, loopIndex: 0, eventIdx: 0, scheduledNotes: 0
+    loopStart: 0, loopIndex: 0, eventIdx: 0, scheduledNotes: 0,
+    startedAtCtx: 0, lastAudibleAt: 0, restarts: 0, errors: 0,
+    gainHoldUntil: 0, lastCtxTime: 0, ctxFrozenSince: 0, ctxDead: false
   };
   var SEC_PER_BEAT = 60 / 72;          /* tempo lambat, emosional */
   var LOOP_BEATS = 65;                 /* pickup + 16 bar + napas */
@@ -1557,26 +1570,44 @@
     music.scheduledNotes++;
   }
 
-  /* Scheduler lookahead: interval ringan, jadwalkan 0,18 detik ke depan */
+  /* Scheduler lookahead: jadwalkan 1,4 detik ke depan. Lookahead
+     besar itu penting di HP: halaman ini berat (kembang api canvas),
+     main thread bisa tersendat; dengan lookahead kecil nada-nada
+     terjadwal di masa lalu, envelope-nya sudah meluruh sebelum
+     sempat bunyi, dan musik terdengar hilang. Kalau scheduler
+     sampai tertinggal jauh (timer di-throttle WebView, main thread
+     macet), timeline digeser utuh ke sekarang — lagu lanjut dari
+     posisi yang sama, bukan menembakkan nada masa lalu. */
   function scheduleMusic() {
-    if (!music.ctx) return;
-    var ahead = music.ctx.currentTime + 0.18;
-    for (;;) {
+    if (!music.ctx || !music.scheduling || !musicEvents.length) return;
+    var now = music.ctx.currentTime;
+    var nextWhen = music.loopStart + musicEvents[music.eventIdx].beat * SEC_PER_BEAT;
+    if (nextWhen < now - 0.05 || nextWhen > now + 3) {
+      music.loopStart += (now + 0.08) - nextWhen;
+    }
+    var ahead = now + 1.4;
+    for (var guard = 0; guard < 1000; guard++) {
       var ev = musicEvents[music.eventIdx];
       var when = music.loopStart + ev.beat * SEC_PER_BEAT;
       if (when > ahead) break;
-      if (ev.kind === "piano") playPiano(when, ev.midi, ev.dur, ev.vel);
-      else if (ev.kind === "bass") playBass(when, ev.midi, ev.dur);
-      else if (ev.kind === "bell") playBell(when, ev.midi);
-      else if (ev.kind === "pad") {
-        playPad(when, ev.chord, ev.dur);
-        /* Variasi putaran genap: arpeggio harpa pelan dari nada akor */
-        if (music.loopIndex % 2 === 1) {
-          var tones = CHORDS[ev.chord].pad;
-          for (var b = 0; b < ev.dur; b++) {
-            playBell(when + b * SEC_PER_BEAT, tones[b % tones.length] + 12);
+      try {
+        if (ev.kind === "piano") playPiano(when, ev.midi, ev.dur, ev.vel);
+        else if (ev.kind === "bass") playBass(when, ev.midi, ev.dur);
+        else if (ev.kind === "bell") playBell(when, ev.midi);
+        else if (ev.kind === "pad") {
+          playPad(when, ev.chord, ev.dur);
+          /* Variasi putaran genap: arpeggio harpa pelan dari nada akor */
+          if (music.loopIndex % 2 === 1) {
+            var tones = CHORDS[ev.chord].pad;
+            for (var b = 0; b < ev.dur; b++) {
+              playBell(when + b * SEC_PER_BEAT, tones[b % tones.length] + 12);
+            }
           }
         }
+      } catch (err) {
+        /* Satu nada gagal tidak boleh menyangkutkan scheduler
+           selamanya di event yang sama — lewati, lanjut berikutnya */
+        music.errors++;
       }
       music.eventIdx++;
       if (music.eventIdx >= musicEvents.length) {
@@ -1591,7 +1622,12 @@
      pengguna (pointerdown tombol Click / submit / tap speaker) supaya
      Android Chrome/WebView mengizinkan context-nya jalan. */
   function ensureAudio() {
-    if (music.ctx) return music.ctx;
+    if (music.ctx && music.ctx.state !== "closed") return music.ctx;
+    if (music.ctx) { /* context lama sudah ditutup: bangun graph baru */
+      music.ctx = null; music.bus = null; music.muteGain = null;
+      music.master = null; music.analyser = null; music.scheduling = false;
+      if (music.timer) { clearInterval(music.timer); music.timer = 0; }
+    }
     var AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;            /* browser tanpa WebAudio: halaman tetap jalan */
     try {
@@ -1611,8 +1647,10 @@
       music.analyser.connect(comp);
       comp.connect(ctx.destination);
 
-      /* Reverb generate: impulse noise meluruh ±2,8 detik, wet pelan */
-      var irLen = Math.floor(ctx.sampleRate * 2.8);
+      /* Reverb generate: impulse noise meluruh ±2 detik, wet pelan.
+         Sengaja tidak lebih panjang: convolver stereo adalah beban
+         DSP terbesar di sini, HP kelas bawah lebih aman begini. */
+      var irLen = Math.floor(ctx.sampleRate * 2.0);
       var ir = ctx.createBuffer(2, irLen, ctx.sampleRate);
       for (var ch = 0; ch < 2; ch++) {
         var data = ir.getChannelData(ch);
@@ -1621,14 +1659,16 @@
         }
       }
       var verb = ctx.createConvolver(); verb.buffer = ir;
-      var wet = ctx.createGain(); wet.gain.value = 0.32;
+      var wet = ctx.createGain(); wet.gain.value = 0.30;
       music.bus.connect(verb); verb.connect(wet); wet.connect(music.muteGain);
 
       music.muteGain.gain.value = music.muted ? 0 : 1;
       music.master.gain.value = 0;   /* fade-in baru di beginScheduling */
-      /* Begitu context benar-benar jalan (kapan pun itu), mulai lagu */
+      /* Begitu context benar-benar jalan (kapan pun itu), mulai lagu;
+         kalau jalan lagi setelah sempat ditahan, jadwalkan ulang
+         supaya tidak menunggu tick interval berikutnya */
       ctx.onstatechange = function () {
-        if (ctx.state === "running") beginScheduling();
+        if (ctx.state === "running") { beginScheduling(); scheduleMusic(); }
       };
       return ctx;
     } catch (err) {
@@ -1647,17 +1687,117 @@
     } catch (err) {}
   }
 
-  /* Resume bila perlu; scheduling menyusul lewat promise/statechange */
-  function resumeAudio() {
+  /* Resume bila perlu; scheduling menyusul lewat promise/statechange.
+     Buffer senyap unlock hanya di dalam gesture pengguna asli —
+     watchdog yang mencoba resume tiap detik tidak ikut menumpuknya. */
+  function resumeAudio(fromGesture) {
     var ctx = ensureAudio();
     if (!ctx) return;
-    silentUnlock(ctx);
+    if (fromGesture) silentUnlock(ctx);
     if (ctx.state !== "running") {
       var pr = ctx.resume();
-      if (pr && pr.then) pr.then(beginScheduling).catch(function () {});
+      if (pr && pr.then) pr.then(function () {
+        beginScheduling(); scheduleMusic();
+      }).catch(function () {});
     } else {
       beginScheduling();
+      scheduleMusic();
     }
+  }
+
+  /* Level sinyal sesaat dari analyser (0 = senyap total) */
+  function analyserLevel() {
+    if (!music.analyser) return 0;
+    var buf = new Uint8Array(music.analyser.fftSize);
+    music.analyser.getByteTimeDomainData(buf);
+    var sum = 0;
+    for (var i = 0; i < buf.length; i++) {
+      var v = (buf[i] - 128) / 128;
+      sum += v * v;
+    }
+    return Math.sqrt(sum / buf.length);
+  }
+
+  function restoreGain(node, target) {
+    if (!node || !music.ctx) return;
+    var t = music.ctx.currentTime;
+    node.gain.cancelScheduledValues(t);
+    node.gain.setValueAtTime(node.gain.value, t);
+    node.gain.linearRampToValueAtTime(target, t + 0.25);
+  }
+
+  /* Context membeku total (state "running" tapi currentTime tidak
+     naik, khas audio thread WebView mati): satu-satunya jalan
+     membangun context baru, dan itu harus dari tap pengguna.
+     Status menampilkan snd:tap selama menunggu tap itu. */
+  function recreateAudio() {
+    var old = music.ctx;
+    music.ctx = null; music.bus = null; music.muteGain = null;
+    music.master = null; music.analyser = null; music.scheduling = false;
+    music.ctxDead = false; music.ctxFrozenSince = 0; music.lastCtxTime = 0;
+    music.lastAudibleAt = performance.now();
+    if (music.timer) { clearInterval(music.timer); music.timer = 0; }
+    if (old && old.close) old.close().catch(function () {});
+    resumeAudio(true);
+  }
+
+  /* Watchdog tiap detik selama musik seharusnya bunyi. Menutup
+     semua jalan musik bisa mati diam-diam di HP:
+     - context ditahan WebView (suspended/interrupted) -> resume
+       dicoba lagi terus, tidak menunggu tap;
+     - timer scheduler di-throttle/mati -> watchdog ikut
+       menjadwalkan (lookahead 1,4 detik menutup jeda 1 detik ini);
+     - gain master/mute nyangkut di 0 -> dipulihkan;
+     - sinyal senyap >4 detik padahal tidak dimute -> scheduler
+       di-resync dan gain dipulihkan;
+     - currentTime membeku -> tandai snd:tap, tap berikutnya
+       membangun context baru. */
+  function musicWatchdog() {
+    if (!music.wantPlay) return;
+    var nowMs = performance.now();
+    if (!music.ctx || music.ctx.state === "closed") { resumeAudio(false); return; }
+    if (music.ctx.state !== "running") {
+      music.lastAudibleAt = nowMs;
+      music.ctxFrozenSince = 0;
+      resumeAudio(false);
+      return;
+    }
+    if (!music.scheduling) { beginScheduling(); return; }
+    var ct = music.ctx.currentTime;
+    var advanced = ct > music.lastCtxTime + 0.05;
+    music.lastCtxTime = ct;
+    if (!advanced && !document.hidden) {
+      if (!music.ctxFrozenSince) music.ctxFrozenSince = nowMs;
+      if (nowMs - music.ctxFrozenSince > 2500) music.ctxDead = true;
+      music.lastAudibleAt = nowMs;
+      var pr = music.ctx.resume();
+      if (pr && pr.catch) pr.catch(function () {});
+      return;
+    }
+    music.ctxFrozenSince = 0;
+    music.ctxDead = false;
+    scheduleMusic(); /* scheduler cadangan */
+    if (music.muted || document.hidden) { music.lastAudibleAt = nowMs; return; }
+    if (nowMs > music.gainHoldUntil && ct > music.startedAtCtx + 2) {
+      if (music.master && music.master.gain.value < 0.9) restoreGain(music.master, 1);
+      if (music.muteGain && music.muteGain.gain.value < 0.9) restoreGain(music.muteGain, 1);
+    }
+    if (analyserLevel() > 0.0025) { music.lastAudibleAt = nowMs; return; }
+    if (nowMs - music.lastAudibleAt > 4000 && ct > music.startedAtCtx + 5) {
+      music.restarts++;
+      music.lastAudibleAt = nowMs; /* masa tenggang sebelum restart berikutnya */
+      restoreGain(music.master, 1);
+      restoreGain(music.muteGain, 1);
+      var nextWhen = music.loopStart +
+        musicEvents[music.eventIdx].beat * SEC_PER_BEAT;
+      if (nextWhen < ct - 0.05 || nextWhen > ct + 2.5) {
+        music.loopStart += (ct + 0.08) - nextWhen;
+      }
+      scheduleMusic();
+    }
+  }
+  function startWatchdog() {
+    if (!music.watchdog) music.watchdog = setInterval(musicWatchdog, 1000);
   }
 
   /* Mulai menjadwalkan lagu — hanya saat context sudah running dan
@@ -1669,18 +1809,25 @@
     music.scheduling = true;
     music.started = true;
     var t = music.ctx.currentTime;
+    music.startedAtCtx = t;
+    music.lastCtxTime = t;
+    music.lastAudibleAt = performance.now();
     music.master.gain.cancelScheduledValues(t);
     music.master.gain.setValueAtTime(0, t);
     music.master.gain.linearRampToValueAtTime(1.0, t + 1.6);
     music.loopStart = t + 0.08;
     music.loopIndex = 0; music.eventIdx = 0;
     scheduleMusic();
-    music.timer = setInterval(scheduleMusic, 40);
+    if (music.timer) clearInterval(music.timer);
+    music.timer = setInterval(scheduleMusic, 150);
+    startWatchdog();
   }
 
   function startMusic() {
     music.wantPlay = true;
-    resumeAudio();                   /* sinkron di gesture Click */
+    startWatchdog(); /* watchdog jalan duluan: kalau context nyangkut
+                        ditahan, dia yang terus mencoba resume */
+    resumeAudio(true);               /* sinkron di gesture Click */
   }
 
   /* Jaring pengaman: tap apa pun di layar menghidupkan lagi context
@@ -1690,24 +1837,30 @@
     /* Tap speaker ditangani handler tombolnya sendiri, supaya tap
        untuk menghidupkan suara tidak berubah jadi mute */
     if (e.target === musicBtn || musicBtn.contains(e.target)) return;
-    if (music.wantPlay && !music.muted && music.ctx && music.ctx.state !== "running") {
-      resumeAudio();
-    }
+    if (!music.wantPlay || music.muted) return;
+    /* Tap apa pun menghidupkan lagi audio yang nyangkut; kalau
+       context-nya membeku total, tap ini membangun yang baru */
+    if (music.ctxDead) recreateAudio();
+    else resumeAudio(true);
   }
   document.addEventListener("pointerdown", tapUnlock, true);
   document.addEventListener("touchend", tapUnlock, true);
 
   /* Context dibuat + di-resume sejak tombol Click disentuh, jadi
      saat submit tiba context sudah running */
-  clickBtn.addEventListener("pointerdown", function () { resumeAudio(); });
-  nameInput.addEventListener("pointerdown", function () { resumeAudio(); });
+  clickBtn.addEventListener("pointerdown", function () { resumeAudio(true); });
+  nameInput.addEventListener("pointerdown", function () { resumeAudio(true); });
 
   /* Tombol mute/unmute: scheduler tetap jalan, jadi unmute
      melanjutkan lagu dari posisi yang sama. Kalau context lagi
      nyangkut suspended, tap speaker = hidupkan suara, bukan mute. */
   musicBtn.addEventListener("click", function () {
+    if (music.wantPlay && !music.muted && music.ctxDead) {
+      recreateAudio();               /* tap speaker = hidupkan, bukan mute */
+      return;
+    }
     if (music.wantPlay && !music.muted && music.ctx && music.ctx.state !== "running") {
-      resumeAudio();
+      resumeAudio(true);
       return;
     }
     music.muted = !music.muted;
@@ -1716,7 +1869,10 @@
     var label = music.muted ? "Nyalakan musik" : "Matikan musik";
     musicBtn.setAttribute("aria-label", label);
     musicBtn.title = label;
-    resumeAudio();                   /* gesture ini juga unlock context */
+    resumeAudio(true);               /* gesture ini juga unlock context */
+    music.gainHoldUntil = performance.now() + 700; /* watchdog jangan
+      melawan ramp mute/unmute ini */
+    music.lastAudibleAt = performance.now();
     if (music.ctx && music.muteGain) {
       var t = music.ctx.currentTime;
       music.muteGain.gain.cancelScheduledValues(t);
@@ -1728,17 +1884,25 @@
   /* Hook kecil untuk pengujian (status audio graph, bukan UI) */
   window.__kembangMusic = {
     suspend: function () { if (music.ctx) music.ctx.suspend().catch(function () {}); },
+    stall: function () { /* matikan timer scheduler: watchdog harus menutup */
+      if (music.timer) { clearInterval(music.timer); music.timer = 0; }
+    },
+    silence: function () { /* gain master ke 0: watchdog harus memulihkan */
+      if (music.master && music.ctx) {
+        var t = music.ctx.currentTime;
+        music.master.gain.cancelScheduledValues(t);
+        music.master.gain.setValueAtTime(0, t);
+      }
+    },
     state: function () {
-      var level = 0, peak = 0;
+      var peak = 0;
       if (music.analyser) {
         var buf = new Uint8Array(music.analyser.fftSize);
         music.analyser.getByteTimeDomainData(buf);
-        var sum = 0;
         for (var i = 0; i < buf.length; i++) {
-          var v = (buf[i] - 128) / 128; sum += v * v;
-          if (Math.abs(v) > peak) peak = Math.abs(v);
+          var v = Math.abs((buf[i] - 128) / 128);
+          if (v > peak) peak = v;
         }
-        level = Math.sqrt(sum / buf.length);
       }
       return {
         started: music.started, muted: music.muted,
@@ -1746,7 +1910,10 @@
         ctxState: music.ctx ? music.ctx.state : "none",
         currentTime: music.ctx ? music.ctx.currentTime : 0,
         scheduledNotes: music.scheduledNotes,
-        loopIndex: music.loopIndex, level: level, peak: peak
+        loopIndex: music.loopIndex, level: analyserLevel(), peak: peak,
+        restarts: music.restarts, errors: music.errors, ctxDead: music.ctxDead,
+        masterGain: music.master ? music.master.gain.value : -1,
+        muteGain: music.muteGain ? music.muteGain.gain.value : -1
       };
     }
   };
@@ -1829,16 +1996,15 @@
   document.addEventListener("visibilitychange", function () {
     if (document.hidden) {
       cancelAnimationFrame(rafId); rafId = 0;
-      /* Musik ikut jeda: currentTime membeku, jadi saat kembali
-         lagu lanjut dari posisi yang sama tanpa lompatan */
-      if (music.ctx && music.ctx.state === "running") {
-        music.ctx.suspend().catch(function () {});
-      }
+      /* Context sengaja TIDAK di-suspend dari sini: di WebView HP
+         resume tanpa gesture sesudahnya sering gagal dan musik
+         mati permanen. Kalau browser menahan audionya sendiri
+         saat halaman tersembunyi, watchdog + resync scheduler
+         menghidupkannya lagi begitu halaman kembali terlihat. */
     } else {
       if (!rafId) { lastT = 0; rafId = requestAnimationFrame(frame); }
-      if (music.wantPlay && music.ctx && music.ctx.state !== "running") {
-        resumeAudio();
-      }
+      music.lastAudibleAt = performance.now();
+      if (music.wantPlay && !music.muted) resumeAudio(false);
     }
   });
 
