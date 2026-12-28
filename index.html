@@ -1388,8 +1388,11 @@
       if (now - lastStatus > 160) {
         lastStatus = now;
         var secs = ((now - startTime) / 1000).toFixed(1);
+        var snd = !music.wantPlay ? "off" : music.muted ? "mute" :
+          (music.ctx && music.ctx.state === "running" ? "run" : "wait");
         statusEl.innerHTML = "t " + secs + "s&nbsp;&nbsp;rising " + rockets.length +
-          "&nbsp;&nbsp;bursts " + burstCount + "&nbsp;&nbsp;sparks " + sparks.length;
+          "&nbsp;&nbsp;bursts " + burstCount + "&nbsp;&nbsp;sparks " + sparks.length +
+          "&nbsp;&nbsp;snd " + snd;
       }
     }
     stepFireworks(dt, now);
@@ -1407,6 +1410,7 @@
   var music = {
     ctx: null, bus: null, muteGain: null, master: null, analyser: null,
     started: false, muted: false, timer: 0,
+    wantPlay: false, scheduling: false,
     loopStart: 0, loopIndex: 0, eventIdx: 0, scheduledNotes: 0
   };
   var SEC_PER_BEAT = 60 / 72;          /* tempo lambat, emosional */
@@ -1475,15 +1479,15 @@
     var ctx = music.ctx, hz = midiHz(midi);
     var out = ctx.createGain();
     var lp = ctx.createBiquadFilter();
-    lp.type = "lowpass"; lp.frequency.value = 2600; lp.Q.value = 0.4;
+    lp.type = "lowpass"; lp.frequency.value = 3400; lp.Q.value = 0.4;
     out.connect(lp); lp.connect(music.bus);
-    var peak = 0.17 * vel;
+    var peak = 0.30 * vel;
     var tail = Math.max(1.6, durBeats * SEC_PER_BEAT + 1.1);
     out.gain.setValueAtTime(0, when);
     out.gain.linearRampToValueAtTime(peak, when + 0.012);
-    out.gain.exponentialRampToValueAtTime(peak * 0.32, when + 0.45);
+    out.gain.exponentialRampToValueAtTime(peak * 0.45, when + 0.6);
     out.gain.exponentialRampToValueAtTime(0.0004, when + tail);
-    [[1, 1, "sine"], [2, 0.38, "sine"], [3, 0.13, "sine"], [4, 0.05, "triangle"]]
+    [[1, 1, "sine"], [2, 0.45, "sine"], [3, 0.16, "sine"], [4, 0.07, "triangle"]]
       .forEach(function (h) {
         var osc = ctx.createOscillator();
         var g = ctx.createGain();
@@ -1502,12 +1506,12 @@
     var g = ctx.createGain(), lp = ctx.createBiquadFilter();
     osc.type = "sine"; osc.frequency.value = midiHz(midi);
     osc2.type = "triangle"; osc2.frequency.value = midiHz(midi) * 2;
-    var g2 = ctx.createGain(); g2.gain.value = 0.25;
-    lp.type = "lowpass"; lp.frequency.value = 700;
+    var g2 = ctx.createGain(); g2.gain.value = 0.45;
+    lp.type = "lowpass"; lp.frequency.value = 950;
     var dur = durBeats * SEC_PER_BEAT;
     g.gain.setValueAtTime(0, when);
-    g.gain.linearRampToValueAtTime(0.085, when + 0.06);
-    g.gain.setTargetAtTime(0.045, when + 0.1, 0.8);
+    g.gain.linearRampToValueAtTime(0.10, when + 0.06);
+    g.gain.setTargetAtTime(0.055, when + 0.1, 0.8);
     g.gain.setTargetAtTime(0, when + dur - 0.25, 0.22);
     osc.connect(g); osc2.connect(g2); g2.connect(g);
     g.connect(lp); lp.connect(music.bus);
@@ -1526,10 +1530,10 @@
         osc.type = "triangle";
         osc.frequency.value = midiHz(midi);
         osc.detune.value = cents;
-        lp.type = "lowpass"; lp.frequency.value = 950;
+        lp.type = "lowpass"; lp.frequency.value = 1300;
         g.gain.setValueAtTime(0, when);
-        g.gain.linearRampToValueAtTime(0.021, when + Math.min(1.1, dur * 0.4));
-        g.gain.setValueAtTime(0.021, when + Math.max(0, dur - 0.7));
+        g.gain.linearRampToValueAtTime(0.030, when + Math.min(1.1, dur * 0.4));
+        g.gain.setValueAtTime(0.030, when + Math.max(0, dur - 0.7));
         g.gain.linearRampToValueAtTime(0, when + dur + 0.9);
         osc.connect(lp); lp.connect(g); g.connect(music.bus);
         osc.start(when); osc.stop(when + dur + 1);
@@ -1541,7 +1545,7 @@
   /* Lonceng/chime sangat pelan: partial inharmonik khas bell */
   function playBell(when, midi) {
     var ctx = music.ctx, hz = midiHz(midi);
-    [[1, 0.028], [2.76, 0.01], [5.4, 0.003]].forEach(function (p) {
+    [[1, 0.042], [2.76, 0.015], [5.4, 0.005]].forEach(function (p) {
       var osc = ctx.createOscillator(), g = ctx.createGain();
       osc.type = "sine"; osc.frequency.value = hz * p[0];
       g.gain.setValueAtTime(0, when);
@@ -1583,15 +1587,13 @@
     }
   }
 
-  function startMusic() {
-    if (music.started) {           /* jangan pernah dobel loop */
-      if (music.ctx && music.ctx.state === "suspended") {
-        music.ctx.resume().catch(function () {});
-      }
-      return;
-    }
+  /* Buat graph audio (sekali saja). Dipanggil sinkron dari gesture
+     pengguna (pointerdown tombol Click / submit / tap speaker) supaya
+     Android Chrome/WebView mengizinkan context-nya jalan. */
+  function ensureAudio() {
+    if (music.ctx) return music.ctx;
     var AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC) return;               /* browser tanpa WebAudio: halaman tetap jalan */
+    if (!AC) return null;            /* browser tanpa WebAudio: halaman tetap jalan */
     try {
       var ctx = new AC();
       music.ctx = ctx;
@@ -1601,8 +1603,8 @@
       music.analyser = ctx.createAnalyser();
       music.analyser.fftSize = 512;
       var comp = ctx.createDynamicsCompressor();
-      comp.threshold.value = -20; comp.ratio.value = 4;
-      comp.attack.value = 0.01; comp.release.value = 0.24;
+      comp.threshold.value = -16; comp.ratio.value = 5;
+      comp.attack.value = 0.008; comp.release.value = 0.24;
       music.bus.connect(music.muteGain);
       music.muteGain.connect(music.master);
       music.master.connect(music.analyser);
@@ -1623,59 +1625,128 @@
       music.bus.connect(verb); verb.connect(wet); wet.connect(music.muteGain);
 
       music.muteGain.gain.value = music.muted ? 0 : 1;
-      /* Fade-in mengikuti hitung mundur: tidak pernah meledak keras */
-      music.master.gain.setValueAtTime(0, ctx.currentTime);
-      music.master.gain.linearRampToValueAtTime(0.85, ctx.currentTime + 2.6);
-
-      music.started = true;
-      music.loopStart = ctx.currentTime + 0.12;
-      music.loopIndex = 0; music.eventIdx = 0;
-      scheduleMusic();
-      music.timer = setInterval(scheduleMusic, 40);
-      if (ctx.state === "suspended") ctx.resume().catch(function () {});
+      music.master.gain.value = 0;   /* fade-in baru di beginScheduling */
+      /* Begitu context benar-benar jalan (kapan pun itu), mulai lagu */
+      ctx.onstatechange = function () {
+        if (ctx.state === "running") beginScheduling();
+      };
+      return ctx;
     } catch (err) {
-      music.started = false;       /* audio terblokir: diam saja, tanpa error */
+      music.ctx = null;              /* audio terblokir: diam saja, tanpa error */
+      return null;
     }
   }
 
+  /* Unlock klasik iOS/Android: buffer senyap 1 frame di dalam gesture */
+  function silentUnlock(ctx) {
+    try {
+      var src = ctx.createBufferSource();
+      src.buffer = ctx.createBuffer(1, 1, ctx.sampleRate);
+      src.connect(ctx.destination);
+      src.start(0);
+    } catch (err) {}
+  }
+
+  /* Resume bila perlu; scheduling menyusul lewat promise/statechange */
+  function resumeAudio() {
+    var ctx = ensureAudio();
+    if (!ctx) return;
+    silentUnlock(ctx);
+    if (ctx.state !== "running") {
+      var pr = ctx.resume();
+      if (pr && pr.then) pr.then(beginScheduling).catch(function () {});
+    } else {
+      beginScheduling();
+    }
+  }
+
+  /* Mulai menjadwalkan lagu — hanya saat context sudah running dan
+     musik memang diminta (setelah Click). Fade-in dijangkar di sini,
+     bukan saat context mungkin masih suspended. */
+  function beginScheduling() {
+    if (!music.wantPlay || music.scheduling || !music.ctx) return;
+    if (music.ctx.state !== "running") return;
+    music.scheduling = true;
+    music.started = true;
+    var t = music.ctx.currentTime;
+    music.master.gain.cancelScheduledValues(t);
+    music.master.gain.setValueAtTime(0, t);
+    music.master.gain.linearRampToValueAtTime(1.0, t + 1.6);
+    music.loopStart = t + 0.08;
+    music.loopIndex = 0; music.eventIdx = 0;
+    scheduleMusic();
+    music.timer = setInterval(scheduleMusic, 40);
+  }
+
+  function startMusic() {
+    music.wantPlay = true;
+    resumeAudio();                   /* sinkron di gesture Click */
+  }
+
+  /* Jaring pengaman: tap apa pun di layar menghidupkan lagi context
+     yang nyangkut suspended/interrupted (khas WebView Android),
+     selama musik memang seharusnya bunyi */
+  function tapUnlock(e) {
+    /* Tap speaker ditangani handler tombolnya sendiri, supaya tap
+       untuk menghidupkan suara tidak berubah jadi mute */
+    if (e.target === musicBtn || musicBtn.contains(e.target)) return;
+    if (music.wantPlay && !music.muted && music.ctx && music.ctx.state !== "running") {
+      resumeAudio();
+    }
+  }
+  document.addEventListener("pointerdown", tapUnlock, true);
+  document.addEventListener("touchend", tapUnlock, true);
+
+  /* Context dibuat + di-resume sejak tombol Click disentuh, jadi
+     saat submit tiba context sudah running */
+  clickBtn.addEventListener("pointerdown", function () { resumeAudio(); });
+  nameInput.addEventListener("pointerdown", function () { resumeAudio(); });
+
   /* Tombol mute/unmute: scheduler tetap jalan, jadi unmute
-     melanjutkan lagu dari posisi yang sama */
+     melanjutkan lagu dari posisi yang sama. Kalau context lagi
+     nyangkut suspended, tap speaker = hidupkan suara, bukan mute. */
   musicBtn.addEventListener("click", function () {
+    if (music.wantPlay && !music.muted && music.ctx && music.ctx.state !== "running") {
+      resumeAudio();
+      return;
+    }
     music.muted = !music.muted;
     musicBtn.classList.toggle("muted", music.muted);
     musicBtn.setAttribute("aria-pressed", music.muted ? "true" : "false");
     var label = music.muted ? "Nyalakan musik" : "Matikan musik";
     musicBtn.setAttribute("aria-label", label);
     musicBtn.title = label;
+    resumeAudio();                   /* gesture ini juga unlock context */
     if (music.ctx && music.muteGain) {
       var t = music.ctx.currentTime;
       music.muteGain.gain.cancelScheduledValues(t);
       music.muteGain.gain.setValueAtTime(music.muteGain.gain.value, t);
       music.muteGain.gain.linearRampToValueAtTime(music.muted ? 0 : 1, t + 0.35);
-      if (!music.muted && music.ctx.state === "suspended") {
-        music.ctx.resume().catch(function () {});
-      }
     }
   });
 
   /* Hook kecil untuk pengujian (status audio graph, bukan UI) */
   window.__kembangMusic = {
+    suspend: function () { if (music.ctx) music.ctx.suspend().catch(function () {}); },
     state: function () {
-      var level = 0;
+      var level = 0, peak = 0;
       if (music.analyser) {
         var buf = new Uint8Array(music.analyser.fftSize);
         music.analyser.getByteTimeDomainData(buf);
         var sum = 0;
         for (var i = 0; i < buf.length; i++) {
           var v = (buf[i] - 128) / 128; sum += v * v;
+          if (Math.abs(v) > peak) peak = Math.abs(v);
         }
         level = Math.sqrt(sum / buf.length);
       }
       return {
         started: music.started, muted: music.muted,
+        wantPlay: music.wantPlay, scheduling: music.scheduling,
         ctxState: music.ctx ? music.ctx.state : "none",
+        currentTime: music.ctx ? music.ctx.currentTime : 0,
         scheduledNotes: music.scheduledNotes,
-        loopIndex: music.loopIndex, level: level
+        loopIndex: music.loopIndex, level: level, peak: peak
       };
     }
   };
@@ -1765,8 +1836,8 @@
       }
     } else {
       if (!rafId) { lastT = 0; rafId = requestAnimationFrame(frame); }
-      if (music.started && music.ctx && music.ctx.state === "suspended") {
-        music.ctx.resume().catch(function () {});
+      if (music.wantPlay && music.ctx && music.ctx.state !== "running") {
+        resumeAudio();
       }
     }
   });
